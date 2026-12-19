@@ -1,0 +1,24 @@
+[project]
+name = "autocv"
+version = "0.1.0"
+description = "Tailor a LaTeX CV to a job description using an LLM and a personal experience database."
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=1.0",
+    "openai>=1.0",
+    "pydantic>=2.6",
+    "pyyaml>=6.0",
+    "jinja2>=3.1",
+    "pypdf>=4.0",
+    "click>=8.5.1",
+]
+
+[project.scripts]
+autocv = "autocv.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/autocv"]

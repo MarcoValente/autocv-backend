@@ -1,0 +1,172 @@
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from click.testing import CliRunner
+
+from autocv import PROJECT_ROOT
+from autocv.cli import main
+from autocv.database import ProfileError, load_profile
+from autocv.llm import LLMError, get_provider
+from autocv.models import SkillGroup, TailoredCV, TailoredEntry
+from autocv.render import compile_pdf, latex_escape, render_tex
+from autocv.tailor import tailor, validate_tailored
+from autocv.templates import get_template, list_templates
+
+EXAMPLE_PROFILE = PROJECT_ROOT / "data" / "profile.example.yaml"
+EXAMPLE_JOB = PROJECT_ROOT / "data" / "jobs" / "example-job.txt"
+HAS_LATEXMK = shutil.which("latexmk") is not None
+
+
+class _TempDirMixin:
+    """Gives each test a fresh temporary directory as self.tmp."""
+
+    def setUp(self):
+        super().setUp()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+
+
+class _ProfileMixin:
+    """Loads the example profile, the simple template and an offline CV."""
+
+    def setUp(self):
+        super().setUp()
+        self.profile = load_profile(EXAMPLE_PROFILE)
+        self.template = get_template("simple")
+        self.offline_cv = get_provider("offline", profile=self.profile).generate(
+            system="", user="", schema=TailoredCV
+        )
+
+
+class DatabaseTests(_TempDirMixin, unittest.TestCase):
+    def test_example_profile_loads(self):
+        profile = load_profile(EXAMPLE_PROFILE)
+        self.assertTrue(profile.personal.name)
+        self.assertTrue(profile.experiences)
+
+    def test_duplicate_ids_rejected(self):
+        bad = self.tmp / "p.yaml"
+        bad.write_text(
+            "personal: {name: X}\n"
+            "experiences:\n"
+            "  - {id: a, title: T, organization: O, start: '2020'}\n"
+            "  - {id: a, title: T, organization: O, start: '2021'}\n"
+        )
+        with self.assertRaisesRegex(ProfileError, "Duplicate"):
+            load_profile(bad)
+
+
+class TemplateTests(unittest.TestCase):
+    def test_templates_discovered(self):
+        self.assertIn("simple", {t.name for t in list_templates()})
+
+
+class _FakeProvider:
+    """Returns an invalid CV first, then a valid one, to exercise the retry."""
+
+    name, model = "fake", "fake"
+
+    def __init__(self, good):
+        self.calls = []
+        self.good = good
+
+    def generate(self, *, system, user, schema):
+        self.calls.append(user)
+        if len(self.calls) == 1:
+            return self.good.model_copy(update={"education_ids": ["bogus"]})
+        return self.good
+
+
+class TailorTests(_ProfileMixin, unittest.TestCase):
+    def test_validate_flags_invented_data(self):
+        cv = TailoredCV(
+            headline="h",
+            summary="s",
+            experiences=[TailoredEntry(id="made-up", bullets=["x"])],
+            projects=[],
+            education_ids=["nope"],
+            skills=[SkillGroup(category="c", items=["Python", "COBOL"])],
+            rationale="",
+        )
+        problems = validate_tailored(cv, self.profile)
+        self.assertIn("Unknown experience id: made-up", problems)
+        self.assertIn("Unknown education id: nope", problems)
+        self.assertIn("Skill not in profile: COBOL", problems)
+        self.assertFalse(any("Python" in p for p in problems))
+
+    def test_tailor_retries_with_feedback(self):
+        fake = _FakeProvider(self.offline_cv)
+        self.assertEqual(tailor(self.profile, "job", self.template, fake), self.offline_cv)
+        self.assertIn("Unknown education id: bogus", fake.calls[1])
+
+    def test_unknown_provider(self):
+        with self.assertRaises(LLMError):
+            get_provider("nope:x", profile=self.profile)
+
+
+class RenderTests(_ProfileMixin, _TempDirMixin, unittest.TestCase):
+    def test_latex_escape(self):
+        self.assertEqual(
+            latex_escape("R&D 50% #1 a_b $5 {x} ~ ^ \\"),
+            r"R\&D 50\% \#1 a\_b \$5 \{x\} \textasciitilde{} \textasciicircum{} \textbackslash{}",
+        )
+
+    def test_render_tex_escapes_and_merges_facts(self):
+        tex = render_tex(self.offline_cv, self.profile, self.template)
+        self.assertIn(r"\&", tex)  # "gradient-boosted models & feature store"
+        self.assertIn("Acme Analytics AG", tex)  # organization comes from profile
+        self.assertIn(r"\href{https://github.com/alex-example}", tex)  # URLs left raw
+        self.assertNotIn("(((", tex)
+        self.assertNotIn("((*", tex)
+
+    @unittest.skipUnless(HAS_LATEXMK, "latexmk not installed")
+    def test_compile_pdf(self):
+        tex = render_tex(self.offline_cv, self.profile, self.template)
+        pdf = compile_pdf(tex, self.template, self.tmp)
+        self.assertTrue(pdf.exists())
+        self.assertGreater(pdf.stat().st_size, 1000)
+
+
+class CliTests(_TempDirMixin, unittest.TestCase):
+    def invoke(self, args, **kwargs):
+        return CliRunner().invoke(main, args, **kwargs)
+
+    @unittest.skipUnless(HAS_LATEXMK, "latexmk not installed")
+    def test_build_offline(self):
+        result = self.invoke(
+            ["build", "--job", str(EXAMPLE_JOB), "--model", "offline",
+             "--profile", str(EXAMPLE_PROFILE), "--out", str(self.tmp)]
+        )
+        self.assertEqual(result.exit_code, 0, result.output)
+        (run_dir,) = self.tmp.iterdir()
+        self.assertTrue((run_dir / "cv.pdf").exists())
+        self.assertTrue((run_dir / "tailored.json").exists())
+
+    def test_model_from_env(self):
+        result = self.invoke(
+            ["build", "--job", str(EXAMPLE_JOB), "--profile", str(EXAMPLE_PROFILE),
+             "--out", str(self.tmp), "--no-compile"],
+            env={"AUTOCV_MODEL": "offline"},
+        )
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertIn("Tailoring with offline:", result.output)
+
+    def test_domain_error_is_clean(self):
+        result = self.invoke(["validate", "--profile", str(self.tmp / "missing.yaml")])
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn("Error: Profile not found", result.output)
+        self.assertNotIn("Traceback", result.output)
+
+    def test_rejects_unknown_template(self):
+        result = self.invoke(
+            ["build", "--job", str(EXAMPLE_JOB), "--template", "nope", "--model", "offline"]
+        )
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("nope", result.output)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,59 @@
+# --- Python ---------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+# Note: uv.lock and .python-version ARE committed (reproducible environment).
+
+# --- Secrets --------------------------------------------------------------
+.env
+.env.*
+
+# --- Personal data --------------------------------------------------------
+# Your real database; the example stays committed. Remove this line if you
+# want your profile under version control.
+data/profile.yaml
+# Real job descriptions; only the example is committed.
+data/jobs/*
+!data/jobs/example-job.txt
+
+# --- Generated output -----------------------------------------------------
+output/
+
+# LaTeX build files (e.g. when compiling a template by hand in an editor)
+*.aux
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.toc
+*.xdv
+
+# --- Editors and IDEs -----------------------------------------------------
+.vscode/
+# To share VS Code settings instead, replace the line above with:
+#   .vscode/*
+#   !.vscode/settings.json
+.idea/
+*.swp
+*~
+
+# --- Claude Code ----------------------------------------------------------
+.claude/settings.local.json
+
+# --- macOS ----------------------------------------------------------------
+.DS_Store
+._*
+
+# --- Nextcloud sync client ------------------------------------------------
+.sync_*.db*
+._sync_*.db*
+.nextcloudsync.log
+.owncloudsync.log
+*(conflicted copy*)*

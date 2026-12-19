@@ -1,0 +1,108 @@
+((# Simple single-column CV. See src/autocv/templates.py for the delimiter
+   syntax. All values are LaTeX-escaped automatically; use the url filter
+   inside \href. #))
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1.8cm,top=1.5cm,bottom=1.5cm]{geometry}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{accent}{RGB}{30,70,130}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\titleformat{\section}{\large\bfseries\color{accent}}{}{0pt}{}[\vspace{-0.6em}\color{accent}\rule{\linewidth}{0.6pt}]
+\titlespacing*{\section}{0pt}{1.0em}{0.6em}
+\setlist[itemize]{leftmargin=1.2em,itemsep=1pt,topsep=2pt,parsep=0pt}
+
+\newcommand{\entry}[4]{%
+  \textbf{#1} \hfill #3\\
+  \textit{#2} \hfill \textit{#4}\par}
+
+\begin{document}
+
+% ---------------------------------------------------------------- Header
+\begin{center}
+  {\Huge\bfseries ((( personal.name )))}\\[0.3em]
+((* if headline *))
+  {\large ((( headline )))}\\[0.4em]
+((* endif *))
+  \small
+((* set sep = joiner(" \\textbar{} ") *))
+((* if personal.location *))((( sep() | raw )))((( personal.location )))((* endif *))
+((* if personal.email *))((( sep() | raw )))\href{mailto:((( personal.email | url )))}{((( personal.email )))}((* endif *))
+((* if personal.phone *))((( sep() | raw )))((( personal.phone )))((* endif *))
+((* if personal.website *))((( sep() | raw )))\href{((( personal.website | url )))}{((( personal.website | strip_scheme )))}((* endif *))
+((* if personal.linkedin *))((( sep() | raw )))\href{((( personal.linkedin | url )))}{((( personal.linkedin | strip_scheme )))}((* endif *))
+((* if personal.github *))((( sep() | raw )))\href{((( personal.github | url )))}{((( personal.github | strip_scheme )))}((* endif *))
+
+\end{center}
+
+((* if summary *))
+\section*{Profile}
+((( summary )))
+((* endif *))
+
+((* if experiences *))
+\section*{Experience}
+((* for job in experiences *))
+\entry{((( job.title )))}{((( job.organization )))}{((( job.start ))) -- ((( job.end )))}{((( job.location or "" )))}
+((* if job.bullets *))
+\begin{itemize}
+((* for b in job.bullets *))
+  \item ((( b )))
+((* endfor *))
+\end{itemize}
+((* endif *))
+\vspace{0.4em}
+((* endfor *))
+((* endif *))
+
+((* if projects *))
+\section*{Projects}
+((* for p in projects *))
+\textbf{((* if p.url *))\href{((( p.url | url )))}{((( p.name )))}((* else *))((( p.name )))((* endif *))}((* if p.start *)) \hfill ((( p.start )))((* if p.end *)) -- ((( p.end )))((* endif *))((* endif *))\par
+((* if p.bullets *))
+\begin{itemize}
+((* for b in p.bullets *))
+  \item ((( b )))
+((* endfor *))
+\end{itemize}
+((* endif *))
+\vspace{0.3em}
+((* endfor *))
+((* endif *))
+
+((* if education *))
+\section*{Education}
+((* for e in education *))
+\entry{((( e.degree )))}{((( e.institution )))}{((* if e.start *))((( e.start ))) -- ((* endif *))((( e.end or "" )))}{((( e.location or "" )))}
+((* if e.details *))
+\begin{itemize}
+((* for d in e.details *))
+  \item ((( d )))
+((* endfor *))
+\end{itemize}
+((* endif *))
+\vspace{0.3em}
+((* endfor *))
+((* endif *))
+
+((* if skills *))
+\section*{Skills}
+\begin{tabular}{@{}p{0.2\linewidth}p{0.76\linewidth}@{}}
+((* for g in skills *))
+\textbf{((( g.category )))} & ((( g.items | join(", ") ))) \\
+((* endfor *))
+\end{tabular}
+((* endif *))
+
+((* if languages *))
+\section*{Languages}
+((* for l in languages *))((( l.language ))) {(}((( l.level ))){)}((* if not loop.last *)), ((* endif *))((* endfor *))
+((* endif *))
+
+\end{document}

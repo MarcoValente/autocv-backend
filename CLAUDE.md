@@ -1,0 +1,42 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Commands
+
+Python is managed by `uv` (project pins 3.12; system Python 3.9 is too old for the SDKs).
+
+```bash
+uv sync                                    # install deps
+uv run python -m unittest                  # all tests (stdlib unittest, no pytest)
+uv run python -m unittest tests.test_pipeline.RenderTests                                   # one class
+uv run python -m unittest tests.test_pipeline.RenderTests.test_render_tex_escapes_and_merges_facts  # one test
+uv run autocv build --job data/jobs/example-job.txt --model offline --profile data/profile.example.yaml
+uv run autocv render output/<run>/tailored.json --template simple   # re-render, no LLM
+uv run autocv validate                     # check data/profile.yaml
+```
+
+`--model offline` exercises the whole pipeline (render + latexmk) with no API calls; prefer it when testing template or rendering changes. `--no-compile` writes only `cv.tex`, which helps when debugging a template that fails in LaTeX. Compile tests are skipped (`unittest.skipUnless`) if `latexmk` is missing.
+
+Real LLM runs need credentials: `ANTHROPIC_API_KEY` or an `ant auth login` profile for `anthropic:*`, `OPENAI_API_KEY` (plus optional `OPENAI_BASE_URL`) for `openai:*`.
+
+Tests in `tests/test_pipeline.py` assert on content of `data/profile.example.yaml` (e.g. `Acme Analytics AG`, an `&` that must render as `\&`), so editing the example profile can break them.
+
+## Architecture
+
+The CLI (`cli.py`) is a Click group; `cli:main` is the console entry point. Domain exceptions (`ProfileError`, `JobError`, `LLMError`, `RenderError`, `TemplateError`) are converted to a clean `Error: ...` / exit 1 by the `_Group.invoke` override, so commands should raise those rather than printing and exiting. Tests are `unittest.TestCase` classes (shared setup via the `_TempDirMixin` / `_ProfileMixin` mixins in `tests/test_pipeline.py`); CLI tests use `click.testing.CliRunner`.
+
+Pipeline (`cli.build`): `database.load_profile` (YAML → `Profile`) → `job.read_job_description` (PDF/txt → text) → `tailor.tailor` (LLM → `TailoredCV`) → `render.render_tex` → `render.compile_pdf` (latexmk).
+
+**Core invariant: the LLM chooses and phrases, the profile supplies facts.** `TailoredCV` (in `models.py`) references profile entries only by `id` and carries just wording (headline, summary, bullets, skill grouping, rationale). `render.build_context` merges titles/organizations/dates back in from `Profile`. `tailor.validate_tailored` rejects unknown ids and skills absent from the profile, and `tailor()` retries once with the problems fed back. Keep this separation when adding fields: factual fields belong on profile models, not on `TailoredCV`. The LLM instructions are `tailor.SYSTEM_PROMPT`; `tailor.build_user_prompt` sends the profile as YAML, the job text, and the template's `guidance`. Start there when output quality is off.
+
+**`TailoredCV` is a strict structured-output schema** sent to both Anthropic and OpenAI: every field must be required with no defaults, and no extra keys (`extra="forbid"`). Changing it changes what the providers must return.
+
+**LLM providers** (`llm/`) implement the `Provider` protocol (`generate(system, user, schema) -> BaseModel`) and are selected by a `provider:model` string (`--model`, then `$AUTOCV_MODEL`, then `DEFAULT_MODEL` = `anthropic:claude-opus-5-5`; Click resolves this for the CLI, `llm.resolve_spec` does the same for programmatic callers) in `llm/__init__.get_provider`. Each provider uses its own official SDK with native structured outputs: Anthropic via `client.beta.messages.stream(..., output_format=schema)` with adaptive thinking, `output_config.effort` and the server-side refusal fallback (`fallbacks="default"`) on models listed in `_FALLBACK_MODELS`; OpenAI via `responses.parse(text_format=schema)`. Don't mix SDKs across provider files. `offline` builds a `TailoredCV` from the full profile.
+
+**Templates** are folders in `templates/<name>/` discovered by `templates.py`: `template.tex.j2` (required), `template.yaml` (`description`, `engine`: pdflatex/xelatex/lualatex, `guidance` text that is injected into the LLM prompt — e.g. length limits that keep the layout on one page), and any assets (copied next to the `.tex` before compiling). Jinja uses LaTeX-safe delimiters `((( ))) ((* *)) ((# #))` with `StrictUndefined`. A `finalize` hook LaTeX-escapes every printed string, so templates must not pre-escape; use `|url` inside `\href{}` and `|raw` for intentional LaTeX. Don't write a literal `#))` inside a template comment (it closes the comment early).
+
+## Data
+
+- `data/profile.yaml` is the user's real database and is gitignored; `data/profile.example.yaml` is the committed fictional example used by tests.
+- Run outputs go to `output/<job-stem>-<timestamp>/` (gitignored).

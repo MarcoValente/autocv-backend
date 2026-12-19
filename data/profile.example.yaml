@@ -1,0 +1,80 @@
+# Personal CV database. Copy to data/profile.yaml and replace with your data.
+#
+# Rules of thumb:
+# - Every experience/project/education entry needs a unique `id`; the LLM
+#   refers to entries only by id, and titles/dates are taken from here.
+# - Put MORE here than fits on a CV. `highlights` are candidate bullets;
+#   `description` is free-text context the LLM may draw details from.
+# - Only facts written here can appear on a generated CV.
+
+personal:
+  name: Alex Example
+  email: alex@example.com
+  phone: "+41 00 000 00 00"
+  location: Zurich, Switzerland
+  website: https://example.com
+  linkedin: https://www.linkedin.com/in/alex-example
+  github: https://github.com/alex-example
+
+summary: >
+  Data scientist with 6 years of experience building ML systems in production.
+
+experiences:
+  - id: acme-senior-ds
+    title: Senior Data Scientist
+    organization: Acme Analytics AG
+    location: Zurich
+    start: 2022-01
+    end: Present
+    description: >
+      Lead of a 4-person team building demand-forecasting models for retail
+      clients. Owned the model platform migration from cron jobs to Airflow.
+    highlights:
+      - Led a team of 4 building demand-forecasting models for 12 retail clients.
+      - Cut forecast error (MAPE) by 18% with gradient-boosted models & feature store.
+      - Migrated 40+ batch pipelines from cron to Airflow, reducing failures by 70%.
+    skills: [Python, LightGBM, Airflow, SQL, AWS]
+    tags: [ml, leadership, forecasting]
+
+  - id: beta-ds
+    title: Data Scientist
+    organization: Beta Insurance
+    location: Basel
+    start: 2019-06
+    end: 2021-12
+    highlights:
+      - Built a claims-fraud classifier saving an estimated CHF 1.2M per year.
+      - Introduced A/B testing practices to the pricing team.
+    skills: [Python, scikit-learn, Spark, Statistics]
+    tags: [ml, insurance]
+
+projects:
+  - id: open-forecast
+    name: open-forecast (open source)
+    url: https://github.com/alex-example/open-forecast
+    start: "2023"
+    description: Small Python library for hierarchical time-series reconciliation.
+    highlights:
+      - Python library for hierarchical forecast reconciliation; 300+ GitHub stars.
+    skills: [Python, Time series]
+
+education:
+  - id: ethz-msc
+    degree: MSc Computational Science
+    institution: ETH Zurich
+    location: Zurich
+    start: "2017"
+    end: "2019"
+    details:
+      - "Thesis: Probabilistic forecasting of electricity demand (grade 5.75/6)."
+
+skills:
+  Programming: [Python, SQL, R]
+  Machine learning: [scikit-learn, LightGBM, PyTorch, Time series, Statistics]
+  Data engineering: [Airflow, Spark, AWS, Docker]
+
+languages:
+  - language: English
+    level: Fluent
+  - language: German
+    level: Native

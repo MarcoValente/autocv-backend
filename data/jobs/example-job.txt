@@ -1,0 +1,14 @@
+Machine Learning Engineer - Forecasting (Zurich)
+
+We are looking for an ML engineer to own our demand-forecasting platform.
+
+Responsibilities
+- Design, train and deploy forecasting models at scale
+- Build and maintain data pipelines (Airflow, Spark)
+- Mentor junior data scientists
+
+Requirements
+- 4+ years of experience with Python and ML in production
+- Experience with gradient boosting and time-series methods
+- Cloud experience (AWS preferred)
+- German or English

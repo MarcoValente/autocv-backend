@@ -1,0 +1,7 @@
+description: Clean single-column CV, standard LaTeX packages only.
+engine: pdflatex
+guidance: |
+  Target one page, two at most.
+  Include at most 4 experiences with 2-5 bullets each; older or less relevant
+  roles get fewer bullets. Each bullet should fit on 1-2 lines.
+  At most 2 projects. At most 5 skill groups with up to 8 items each.
