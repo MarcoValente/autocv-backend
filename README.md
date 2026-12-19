@@ -5,10 +5,15 @@ YAML database; an LLM (Claude, OpenAI, or any OpenAI-compatible model) picks
 and rephrases the relevant parts for a given job, and the result is rendered
 into one of your LaTeX templates and compiled to PDF.
 
+The LLM never supplies facts: it only chooses entries from your database (by
+`id`) and rewords their bullets. Titles, employers and dates are always taken
+from your database, and any reference to an entry or skill that isn't there is
+rejected.
+
 ## Setup
 
 Requires [uv](https://docs.astral.sh/uv/) and a TeX distribution with `latexmk`
-(e.g. MacTeX).
+(e.g. MacTeX). uv installs the right Python version (3.12) for the project.
 
 ```bash
 uv sync
@@ -16,11 +21,29 @@ cp data/profile.example.yaml data/profile.yaml   # then fill in your data
 uv run autocv validate
 ```
 
+Commands below use `uv run`. Alternatively, activate the environment once per
+terminal with `source .venv/bin/activate` and drop the `uv run` prefix. Without
+uv, `pip install -e .` also works (dependencies are declared in
+`pyproject.toml`; there is no `requirements.txt`).
+
 Credentials:
 
 - Claude: `ant auth login` (browser sign-in), or set `ANTHROPIC_API_KEY`.
 - OpenAI: set `OPENAI_API_KEY`. For an OpenAI-compatible server (e.g. a local
   model), also set `OPENAI_BASE_URL`.
+
+## Your profile database
+
+`data/profile.yaml` holds everything the LLM can use. Put more in it than fits
+on one CV: the point is to let the model choose.
+
+- Each experience, project and education entry needs a unique `id`.
+- `highlights` are candidate bullets; `description` is free-text context the
+  model may draw extra details from.
+- Only facts written here can appear on a generated CV.
+
+See `data/profile.example.yaml` for the full format. Your profile and any job
+descriptions you put in `data/jobs/` are gitignored, so they stay private.
 
 ## Usage
 
@@ -28,28 +51,56 @@ Credentials:
 # Tailor + compile (default model: anthropic:claude-opus-5-5)
 uv run autocv build --job path/to/job.pdf
 
-# Choose model / template / effort
+# Choose model / template / effort (effort: low|medium|high|xhigh|max)
 uv run autocv build --job job.pdf --model anthropic:claude-fable-5-2 --effort high
 uv run autocv build --job job.pdf --model openai:<model-id>
 uv run autocv build --job job.pdf --template simple
 
-# No LLM: full profile verbatim (for template development)
+# No LLM: full profile verbatim (for template development, no cost)
 uv run autocv build --job job.pdf --model offline
+
+# Write only cv.tex, skip LaTeX (for debugging a template)
+uv run autocv build --job job.pdf --no-compile
 
 # Re-render after hand-editing tailored.json or changing the template
 uv run autocv render output/<run>/tailored.json --template simple
 
 uv run autocv templates   # list templates
+uv run autocv validate    # check data/profile.yaml
+uv run autocv build -h    # all options
 ```
 
-Set `AUTOCV_MODEL` to change the default model. Each run writes
-`output/<job>-<timestamp>/` with `job.txt`, `tailored.json`, `cv.tex` and
-`cv.pdf`. `tailored.json` includes a `rationale` explaining the model's choices
-and gaps versus the job.
+Set `AUTOCV_MODEL` to change the default model. The job description can be a
+`.pdf` with a text layer or a `.txt` file (scanned PDFs need OCR first).
+
+Each run writes `output/<job>-<timestamp>/` with:
+
+- `job.txt`: the text the model was given
+- `tailored.json`: the model's answer, including a `rationale` explaining its
+  choices and any gaps versus the job. You can edit it and re-render.
+- `cv.tex` and `cv.pdf`
 
 ## Adding a template
 
-Create `templates/<name>/template.tex.j2` (plus optional `template.yaml` and any
-`.cls`/font/image files). Jinja2 uses LaTeX-safe delimiters:
-`((( value )))`, `((* if ... *))`, `((# comment #))`. Values are LaTeX-escaped
-automatically; use `((( url | url )))` inside `\href{}`. See `templates/simple/`.
+Create `templates/<name>/template.tex.j2`, plus optionally:
+
+- `template.yaml` with a `description`, the LaTeX `engine` (`pdflatex`,
+  `xelatex` or `lualatex`), and `guidance`: instructions sent to the LLM, e.g.
+  length limits that keep this layout on one page.
+- any `.cls`, font or image files the template needs.
+
+Jinja2 uses LaTeX-safe delimiters: `((( value )))`, `((* if ... *))`,
+`((# comment #))`. Values are LaTeX-escaped automatically; use
+`((( url | url )))` inside `\href{}`. The new folder is picked up by
+`--template <name>` automatically. See `templates/simple/` for a complete
+example.
+
+## Development
+
+```bash
+uv run python -m unittest                                    # all tests
+uv run python -m unittest tests.test_pipeline.RenderTests    # one class
+```
+
+Tests use the fictional example profile and the `offline` model, so they need
+no API key. Tests that compile PDFs are skipped if `latexmk` is missing.

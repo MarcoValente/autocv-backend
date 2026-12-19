@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Python is managed by `uv` (project pins 3.12; system Python 3.9 is too old for the SDKs).
 
+Dependencies live in `pyproject.toml` with exact pins in `uv.lock` (both committed); add them with `uv add <pkg>`, not by editing files by hand. There is deliberately no `requirements.txt`; generate one with `uv export --format requirements-txt` only if a tool demands it.
+
 ```bash
 uv sync                                    # install deps
 uv run python -m unittest                  # all tests (stdlib unittest, no pytest)
@@ -36,7 +38,13 @@ Pipeline (`cli.build`): `database.load_profile` (YAML → `Profile`) → `job.re
 
 **Templates** are folders in `templates/<name>/` discovered by `templates.py`: `template.tex.j2` (required), `template.yaml` (`description`, `engine`: pdflatex/xelatex/lualatex, `guidance` text that is injected into the LLM prompt — e.g. length limits that keep the layout on one page), and any assets (copied next to the `.tex` before compiling). Jinja uses LaTeX-safe delimiters `((( ))) ((* *)) ((# #))` with `StrictUndefined`. A `finalize` hook LaTeX-escapes every printed string, so templates must not pre-escape; use `|url` inside `\href{}` and `|raw` for intentional LaTeX. Don't write a literal `#))` inside a template comment (it closes the comment early).
 
+## Conventions
+
+- Tests use stdlib `unittest` (not pytest) and CLIs use Click (not argparse); this is the user's preference.
+- In `cli.py`, a command's docstring is its `--help` text: keep docstrings user-facing and put implementation notes in `#` comments.
+- Code is commented to explain *why* (design choices, non-obvious API or LaTeX behaviour), not to restate lines. Keep new code consistent with that.
+
 ## Data
 
-- `data/profile.yaml` is the user's real database and is gitignored; `data/profile.example.yaml` is the committed fictional example used by tests.
-- Run outputs go to `output/<job-stem>-<timestamp>/` (gitignored).
+- Personal data is gitignored: `data/profile.yaml` (the user's real database) and everything in `data/jobs/` except `example-job.txt`. The committed fictional examples (`data/profile.example.yaml`, `data/jobs/example-job.txt`) are what tests use. Never copy real profile content into committed files.
+- Run outputs go to `output/<job-stem>-<timestamp>/` (gitignored): `job.txt`, `tailored.json` (the LLM's answer, re-renderable with `autocv render`), `cv.tex`, `cv.pdf`.
