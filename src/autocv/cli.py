@@ -20,7 +20,7 @@ import click
 from . import PROJECT_ROOT
 from .database import ProfileError, load_profile
 from .job import JobError
-from .llm import DEFAULT_MODEL, LLMError
+from .llm import DEFAULT_MODEL, EFFORTS, LLMError
 from .log import setup_logging
 from .pipeline import rerender, run_build
 from .render import RenderError
@@ -34,7 +34,6 @@ log = logging.getLogger(__name__)
 
 DEFAULT_PROFILE = PROJECT_ROOT / "data" / "profile.yaml"
 DEFAULT_OUTPUT = PROJECT_ROOT / "output"
-EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 LOG_LEVELS = ["DEBUG", "INFO", "WARNING", "ERROR"]
 
 # Errors we expect in normal use (bad profile, missing file, API problem, LaTeX
@@ -239,6 +238,36 @@ def validate(profile: Path) -> None:
         f"OK: {p.personal.name} - {len(p.experiences)} experiences, "
         f"{len(p.projects)} projects, {len(p.education)} education entries"
     )
+
+
+@main.command()
+@click.option("--host", default="127.0.0.1", show_default=True, help="Address to listen on.")
+@click.option("--port", default=8000, show_default=True, type=int, help="Port to listen on.")
+def serve(host: str, port: int) -> None:
+    """Run the HTTP API (open /docs in a browser for usage).
+
+    For local use only: the API has no authentication, and every build
+    spends money on the configured LLM API key.
+    """
+    # Imported here: fastapi/uvicorn are an optional extra, and every other
+    # command should work without them.
+    try:
+        import uvicorn
+
+        from .server import create_app
+    except ImportError as exc:
+        raise click.ClickException(
+            "The HTTP API needs the 'server' extra: run `uv sync --extra server` "
+            "(or `pip install 'autocv[server]'`)."
+        ) from exc
+    if host not in {"127.0.0.1", "localhost", "::1"}:
+        # Normal inside Docker (0.0.0.0), where the port mapping limits access.
+        log.warning(
+            "Listening on %s: the API has no authentication, so only publish "
+            "this port to your own machine.", host
+        )
+    log.info("API docs at http://%s:%d/docs", "127.0.0.1" if host == "0.0.0.0" else host, port)
+    uvicorn.run(create_app(), host=host, port=port)
 
 
 def _echo_output(path: Path) -> None:

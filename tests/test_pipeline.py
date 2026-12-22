@@ -23,6 +23,19 @@ EXAMPLE_PROFILE = PROJECT_ROOT / "data" / "profile.example.yaml"
 EXAMPLE_JOB = PROJECT_ROOT / "data" / "jobs" / "example-job.txt"
 HAS_LATEXMK = shutil.which("latexmk") is not None
 
+# The HTTP API is an optional extra; its tests are skipped without it.
+try:
+    import io
+    import zipfile
+
+    from fastapi.testclient import TestClient
+
+    from autocv.server import create_app
+
+    HAS_SERVER = True
+except ImportError:
+    HAS_SERVER = False
+
 
 class _TempDirMixin:
     """Gives each test a fresh temporary directory as self.tmp."""
@@ -296,6 +309,52 @@ class CliTests(_TempDirMixin, unittest.TestCase):
         )
         self.assertEqual(result.exit_code, 2)
         self.assertIn("nope", result.output)
+
+
+
+@unittest.skipUnless(HAS_SERVER, "server extra (fastapi) not installed")
+class ServerTests(_TempDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.client = TestClient(create_app(out_root=self.tmp))
+
+    def _post_build(self, profile_bytes=None, **form):
+        files = {
+            "profile": ("profile.yaml", profile_bytes or EXAMPLE_PROFILE.read_bytes()),
+            "job": ("example-job.txt", EXAMPLE_JOB.read_bytes()),
+        }
+        data = {"model": "offline", "compile": "false", **form}
+        return self.client.post("/build", files=files, data=data)
+
+    def test_health_and_templates(self):
+        self.assertEqual(self.client.get("/health").json(), {"status": "ok"})
+        names = [t["name"] for t in self.client.get("/templates").json()]
+        self.assertIn("simple", names)
+
+    def test_build_returns_zip_and_keeps_run(self):
+        response = self._post_build()
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.headers["content-type"], "application/zip")
+        names = set(zipfile.ZipFile(io.BytesIO(response.content)).namelist())
+        self.assertLessEqual(
+            {"job.txt", "tailored.json", "tailored-profile.yaml", "cv.tex", "run.log"}, names
+        )
+        # The run folder is kept on the server and named after the upload.
+        run_name = response.headers["x-autocv-run"]
+        self.assertTrue(run_name.startswith("example-job-"))
+        self.assertTrue((self.tmp / run_name / "tailored.json").exists())
+
+    def test_invalid_profile_is_422(self):
+        with self.assertLogs("autocv.server", level="WARNING"):
+            response = self._post_build(profile_bytes=b"personal: [not, a, mapping]\n")
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("Invalid profile", response.json()["error"])
+
+    def test_invalid_effort_and_template_are_422(self):
+        self.assertEqual(self._post_build(effort="extreme").status_code, 422)
+        with self.assertLogs("autocv.server", level="WARNING"):
+            response = self._post_build(template="nope")
+        self.assertEqual(response.status_code, 422)
 
 
 if __name__ == "__main__":

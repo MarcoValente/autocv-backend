@@ -19,6 +19,8 @@ from ..models import Profile
 from .base import LLMError, Provider
 
 DEFAULT_MODEL = "anthropic:claude-opus-5-5"
+# Accepted reasoning-effort values (shared by the CLI and the HTTP API).
+EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 
 
 def resolve_spec(spec: str | None) -> str:
@@ -59,4 +61,4 @@ def get_provider(spec: str | None, *, profile: Profile, effort: str | None = Non
 
 
 # The names other modules may import with `from autocv.llm import ...`.
-__all__ = ["DEFAULT_MODEL", "LLMError", "Provider", "get_provider", "resolve_spec"]
+__all__ = ["DEFAULT_MODEL", "EFFORTS", "LLMError", "Provider", "get_provider", "resolve_spec"]

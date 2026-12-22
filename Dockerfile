@@ -1,9 +1,12 @@
 # autocv in a container: Python, the app and a minimal TeX Live, so nothing
-# but Docker is needed on the host.
+# but Docker is needed on the host. One image, two uses:
 #
 #   docker build -t autocv .
+#   # CLI
 #   docker run --rm -e OPENAI_API_KEY -v ./in:/in:ro -v ./output:/out \
 #       autocv build --job /in/job.pdf --model openai:<model-id>
+#   # HTTP API (see docker-compose.yml)
+#   docker run --rm -p 127.0.0.1:8000:8000 -v ./output:/out autocv serve --host 0.0.0.0
 #
 # Secrets are never baked in: pass API keys at run time (-e / --env-file).
 
@@ -35,7 +38,8 @@ WORKDIR /app
 # Dependencies first, in their own layer: code changes then rebuild in
 # seconds instead of reinstalling every package.
 COPY pyproject.toml uv.lock ./
-RUN uv sync --locked --no-dev --no-install-project
+# The `server` extra adds the HTTP API (fastapi, uvicorn).
+RUN uv sync --locked --no-dev --extra server --no-install-project
 
 # The app keeps its source layout under /app, because autocv finds its
 # templates relative to the source tree (PROJECT_ROOT in src/autocv/__init__.py).
@@ -45,7 +49,7 @@ COPY src ./src
 COPY templates ./templates
 COPY data ./data
 COPY tests ./tests
-RUN uv sync --locked --no-dev
+RUN uv sync --locked --no-dev --extra server
 
 # Run as an unprivileged user. /in is where users mount their inputs, /out
 # where run folders are written.
@@ -58,5 +62,6 @@ ENV PATH="/app/.venv/bin:$PATH" \
     AUTOCV_PROFILE=/in/profile.yaml \
     AUTOCV_OUT=/out
 
+EXPOSE 8000
 ENTRYPOINT ["autocv"]
 CMD ["--help"]

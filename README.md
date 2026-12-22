@@ -136,6 +136,36 @@ The image includes only the TeX packages the bundled templates need; a new
 template using other packages may need more `texlive-*` packages in the
 `Dockerfile`.
 
+## HTTP API
+
+`autocv serve` runs a small web API (FastAPI) that takes the same inputs as
+`build` and returns the run folder as a zip. It is meant for **local use
+only**: there is no authentication, and every request spends money on the
+server's API key.
+
+With Docker Compose (reads API keys from `.env`, keeps runs in `./output`):
+
+```bash
+docker compose up --build
+```
+
+Or without Docker: `uv run autocv serve` (needs the `server` extra, which
+`uv sync` installs for development; elsewhere `pip install 'autocv[server]'`).
+
+Then open <http://127.0.0.1:8000/docs> for interactive documentation, or:
+
+```bash
+curl -F profile=@data/profile.yaml -F job=@job.pdf \
+     -F model=openai:<model-id> -o cv.zip http://127.0.0.1:8000/build
+```
+
+`POST /build` form fields: `profile` (YAML file) and `job` (`.pdf`/`.txt`)
+are required; `template`, `model`, `effort` and `compile` (`false` returns
+`cv.tex` only) are optional and default to the same values as the CLI.
+Errors come back as JSON `{"error": "..."}` with status 422 (bad input), 502
+(LLM API problem) or 500 (LaTeX failure). Builds run one at a time; a high-effort
+build can take minutes, so give your client a long timeout.
+
 ## Adding a template
 
 Create `templates/<name>/template.tex.j2`, plus optionally:

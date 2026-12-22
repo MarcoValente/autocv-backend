@@ -58,7 +58,7 @@ def run_build(
     profile_path: Path,
     job_path: Path,
     template: str,
-    model: str,
+    model: str | None,  # None: $AUTOCV_MODEL, else the default model
     effort: str | None,
     out_root: Path,
     compile_: bool = True,
