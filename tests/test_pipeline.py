@@ -344,6 +344,22 @@ class ServerTests(_TempDirMixin, unittest.TestCase):
         self.assertTrue(run_name.startswith("example-job-"))
         self.assertTrue((self.tmp / run_name / "tailored.json").exists())
 
+    def test_build_without_keep_runs_leaves_nothing(self):
+        out = self.tmp / "out"
+        client = TestClient(create_app(out_root=out, keep_runs=False))
+        response = client.post(
+            "/build",
+            files={
+                "profile": ("profile.yaml", EXAMPLE_PROFILE.read_bytes()),
+                "job": ("example-job.txt", EXAMPLE_JOB.read_bytes()),
+            },
+            data={"model": "offline", "compile": "false"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        names = zipfile.ZipFile(io.BytesIO(response.content)).namelist()
+        self.assertIn("tailored.json", names)
+        self.assertFalse(out.exists())
+
     def test_invalid_profile_is_422(self):
         with self.assertLogs("autocv.server", level="WARNING"):
             response = self._post_build(profile_bytes=b"personal: [not, a, mapping]\n")

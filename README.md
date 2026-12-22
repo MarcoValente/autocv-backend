@@ -143,7 +143,10 @@ template using other packages may need more `texlive-*` packages in the
 only**: there is no authentication, and every request spends money on the
 server's API key.
 
-With Docker Compose (reads API keys from `.env`, keeps runs in `./output`):
+With Docker Compose (reads API keys from `.env`). The zip is the result: the
+Compose setup sets `AUTOCV_KEEP_RUNS=false`, so each run folder is deleted
+once its zip has been sent. To keep runs in `./output` instead, set it to
+`"true"` and uncomment the `volumes` entry in `docker-compose.yml`:
 
 ```bash
 docker compose up --build
@@ -151,6 +154,8 @@ docker compose up --build
 
 Or without Docker: `uv run autocv serve` (needs the `server` extra, which
 `uv sync` installs for development; elsewhere `pip install 'autocv[server]'`).
+It keeps every run folder in `output/` unless you pass `--no-keep-runs` (or
+set `AUTOCV_KEEP_RUNS=false`).
 
 Then open <http://127.0.0.1:8000/docs> for interactive documentation, or:
 

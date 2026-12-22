@@ -243,7 +243,16 @@ def validate(profile: Path) -> None:
 @main.command()
 @click.option("--host", default="127.0.0.1", show_default=True, help="Address to listen on.")
 @click.option("--port", default=8000, show_default=True, type=int, help="Port to listen on.")
-def serve(host: str, port: int) -> None:
+@click.option(
+    "--keep-runs/--no-keep-runs",
+    default=True,
+    show_default=True,
+    envvar="AUTOCV_KEEP_RUNS",
+    show_envvar=True,
+    help="Keep each build's run folder under AUTOCV_OUT, or delete it once "
+    "the zip has been sent.",
+)
+def serve(host: str, port: int, keep_runs: bool) -> None:
     """Run the HTTP API (open /docs in a browser for usage).
 
     For local use only: the API has no authentication, and every build
@@ -267,7 +276,7 @@ def serve(host: str, port: int) -> None:
             "this port to your own machine.", host
         )
     log.info("API docs at http://%s:%d/docs", "127.0.0.1" if host == "0.0.0.0" else host, port)
-    uvicorn.run(create_app(), host=host, port=port)
+    uvicorn.run(create_app(keep_runs=keep_runs), host=host, port=port)
 
 
 def _echo_output(path: Path) -> None:

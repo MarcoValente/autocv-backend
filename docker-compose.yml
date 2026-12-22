@@ -18,9 +18,12 @@ services:
         required: false
     environment:
       TZ: ${TZ:-UTC}
+      # The zip returned by POST /build is the result; don't keep run folders
+      # inside the container. Set to "true" together with the volume below.
+      AUTOCV_KEEP_RUNS: "false"
     ports:
       # Published on localhost only: the API has no authentication.
       - "127.0.0.1:8000:8000"
-    volumes:
-      # Every build's run folder is also kept here.
-      - ./output:/out
+    # volumes:
+    #   # Every build's run folder is also kept here.
+    #   - ./output:/out

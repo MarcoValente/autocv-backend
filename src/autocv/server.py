@@ -11,8 +11,10 @@ Endpoints:
                       effort/compile); returns the run folder as a zip.
 * GET  /docs       -> interactive API documentation (FastAPI built-in)
 
-Each build runs the same pipeline as `autocv build` (pipeline.run_build), so
-the run folder is also kept on the server, under AUTOCV_OUT.
+Each build runs the same pipeline as `autocv build` (pipeline.run_build). By
+default the run folder is also kept on the server, under AUTOCV_OUT; with
+keep_runs=False (`autocv serve --no-keep-runs`, AUTOCV_KEEP_RUNS=false) it is
+built in a temporary folder that is deleted once the zip is made.
 
 Needs the optional `server` extra (fastapi, uvicorn, python-multipart).
 """
@@ -69,9 +71,10 @@ def _zip_folder(folder: Path) -> bytes:
     return buffer.getvalue()
 
 
-def create_app(out_root: Path | None = None) -> FastAPI:
+def create_app(out_root: Path | None = None, keep_runs: bool = True) -> FastAPI:
     """Build the FastAPI app; run folders go to ``out_root`` (default:
-    $AUTOCV_OUT, else the project's output/ folder)."""
+    $AUTOCV_OUT, else the project's output/ folder), or, with
+    ``keep_runs=False``, are deleted after each response's zip is made."""
     out_root = out_root or Path(os.environ.get("AUTOCV_OUT") or PROJECT_ROOT / "output")
     app = FastAPI(
         title="autocv",
@@ -123,8 +126,9 @@ def create_app(out_root: Path | None = None) -> FastAPI:
                 content={"error": f"Invalid effort '{effort}'. Use one of: {', '.join(EFFORTS)}."},
             )
         # The uploads only need to exist while the pipeline reads them; the
-        # run folder (with job.txt) is what is kept.
-        with tempfile.TemporaryDirectory(prefix="autocv-upload-") as tmp:
+        # run folder (with job.txt) is what is kept, unless keep_runs is off,
+        # in which case it is built inside the same temporary folder.
+        with tempfile.TemporaryDirectory(prefix="autocv-build-") as tmp:
             profile_path = Path(tmp) / "profile.yaml"
             profile_path.write_bytes(profile.file.read())
             job_path = Path(tmp) / _job_filename(job.filename)
@@ -133,14 +137,21 @@ def create_app(out_root: Path | None = None) -> FastAPI:
             with build_lock:
                 result = run_build(
                     profile_path, job_path, template, model,
-                    effort.lower() if effort else None, out_root,
+                    effort.lower() if effort else None,
+                    out_root if keep_runs else Path(tmp) / "runs",
                     compile_=compile,
                     # Name the run folder after the uploaded file, not "job".
                     name=Path(job.filename or "job").stem,
                 )
-        log.info("Build finished: %s", result.run_dir)
+            # Zipped before the temporary folder is deleted. run_build has
+            # already closed run.log, so nothing holds files open.
+            content = _zip_folder(result.run_dir)
+        if keep_runs:
+            log.info("Build finished: %s", result.run_dir)
+        else:
+            log.info("Build finished: %s (run folder not kept)", result.run_dir.name)
         return Response(
-            content=_zip_folder(result.run_dir),
+            content=content,
             media_type="application/zip",
             headers={
                 "Content-Disposition": f'attachment; filename="{result.run_dir.name}.zip"',
