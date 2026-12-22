@@ -1,31 +1,47 @@
 # autocv in a container: Python, the app and a minimal TeX Live, so nothing
-# but Docker is needed on the host. One image, two uses:
+# but Docker is needed on the host. One image, two uses, normally run through
+# docker-compose.yml (see the README):
 #
-#   docker build -t autocv .
-#   # CLI
-#   docker run --rm -e OPENAI_API_KEY -v ./in:/in:ro -v ./output:/out \
-#       autocv build --job /in/job.pdf --model openai:<model-id>
-#   # HTTP API (see docker-compose.yml)
-#   docker run --rm -p 127.0.0.1:8000:8000 -v ./output:/out autocv serve --host 0.0.0.0
+#   docker compose run --rm cli build --job /in/jobs/job.pdf   # CLI
+#   docker compose up --build                                  # HTTP API
 #
-# Secrets are never baked in: pass API keys at run time (-e / --env-file).
+# Secrets are never baked in: Compose passes API keys from .env at run time.
 
 FROM python:3.12-slim-bookworm
 
 # tzdata lets `-e TZ=Europe/Zurich` set the clock used in run folder names
 # (the default is UTC).
 # TeX: just what the bundled templates use (article class, geometry, enumitem,
-# titlesec, xcolor, hyperref, Latin Modern fonts) plus latexmk. A template
-# needing more packages may need texlive-full or extra texlive-* packages.
+# titlesec, xcolor, hyperref, tikz, paracol, Latin Modern and TeX Gyre fonts)
+# plus latexmk. A template needing more packages may need extra texlive-*
+# packages.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         latexmk \
         lmodern \
+        tex-gyre \
         texlive-fonts-recommended \
         texlive-latex-extra \
         texlive-latex-recommended \
         tzdata \
     && rm -rf /var/lib/apt/lists/*
+
+# Contact icons (fontawesome5). Debian only ships it inside
+# texlive-fonts-extra, which adds 1.4 GB; this fetches just the package
+# (under 1 MB) from the frozen TeX Live 2022 archive (Debian bookworm's TeX
+# Live version), checks it against a pinned SHA-256, and unpacks it into the
+# local TeX tree.
+ARG FONTAWESOME5_URL=https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2022/tlnet-final/archive/fontawesome5.tar.xz
+ARG FONTAWESOME5_SHA256=4d85aab86f679d360e7c7c812a055d9c03dd658e31bccfca4a97604497b0cc1c
+RUN python -c "import hashlib, io, sys, tarfile, urllib.request; \
+data = urllib.request.urlopen(sys.argv[1], timeout=120).read(); \
+digest = hashlib.sha256(data).hexdigest(); \
+sys.exit(f'fontawesome5: checksum mismatch ({digest})') if digest != sys.argv[2] else None; \
+tarfile.open(fileobj=io.BytesIO(data)).extractall('/usr/local/share/texmf', filter='data')" \
+        "$FONTAWESOME5_URL" "$FONTAWESOME5_SHA256" \
+    && rm -rf /usr/local/share/texmf/tlpkg \
+    && mktexlsr /usr/local/share/texmf \
+    && updmap-sys --enable Map=fontawesome5.map
 
 # Same uv as used for development; it installs the exact versions in uv.lock.
 COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv

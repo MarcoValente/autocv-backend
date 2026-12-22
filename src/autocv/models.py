@@ -43,6 +43,9 @@ class Personal(_Strict):
     website: str | None = None
     linkedin: str | None = None
     github: str | None = None
+    # Image file (.jpg, .png or .pdf), relative to the profile file. Templates
+    # that support a photo show it; it is never sent to the LLM.
+    photo: str | None = None
 
 
 class Experience(_Strict):

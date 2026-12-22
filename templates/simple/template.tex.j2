@@ -49,7 +49,7 @@
 ((* if experiences *))
 \section*{Experience}
 ((* for job in experiences *))
-\entry{((( job.title )))}{((( job.organization )))}{((( job.start ))) -- ((( job.end )))}{((( job.location or "" )))}
+\entry{((( job.title )))}{((( job.organization )))}{((( job.start | date ))) -- ((( job.end | date )))}{((( job.location or "" )))}
 ((* if job.bullets *))
 \begin{itemize}
 ((* for b in job.bullets *))
@@ -64,7 +64,7 @@
 ((* if projects *))
 \section*{Projects}
 ((* for p in projects *))
-\textbf{((* if p.url *))\href{((( p.url | url )))}{((( p.name )))}((* else *))((( p.name )))((* endif *))}((* if p.start *)) \hfill ((( p.start )))((* if p.end *)) -- ((( p.end )))((* endif *))((* endif *))\par
+\textbf{((* if p.url *))\href{((( p.url | url )))}{((( p.name )))}((* else *))((( p.name )))((* endif *))}((* if p.start *)) \hfill ((( p.start | date )))((* if p.end *)) -- ((( p.end | date )))((* endif *))((* endif *))\par
 ((* if p.bullets *))
 \begin{itemize}
 ((* for b in p.bullets *))
@@ -79,7 +79,7 @@
 ((* if education *))
 \section*{Education}
 ((* for e in education *))
-\entry{((( e.degree )))}{((( e.institution )))}{((* if e.start *))((( e.start ))) -- ((* endif *))((( e.end or "" )))}{((( e.location or "" )))}
+\entry{((( e.degree )))}{((( e.institution )))}{((* if e.start *))((( e.start | date ))) -- ((* endif *))((( e.end | date )))}{((( e.location or "" )))}
 ((* if e.details *))
 \begin{itemize}
 ((* for d in e.details *))

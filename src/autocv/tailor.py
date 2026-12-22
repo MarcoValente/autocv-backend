@@ -52,8 +52,11 @@ def build_user_prompt(profile: Profile, job_text: str, template: Template) -> st
     # The profile is sent as YAML: compact and easy for models to read.
     # exclude_none drops empty optional fields; sort_keys=False keeps the
     # order the user wrote; allow_unicode keeps accents readable (é, not \xe9).
+    # The photo is left out: it's a local file path, useless to the model.
     profile_yaml = yaml.safe_dump(
-        profile.model_dump(exclude_none=True), sort_keys=False, allow_unicode=True
+        profile.model_dump(exclude_none=True, exclude={"personal": {"photo"}}),
+        sort_keys=False,
+        allow_unicode=True,
     )
     # XML-style tags clearly separate the inputs, so the model can't confuse
     # text in the job ad with the candidate's own data.

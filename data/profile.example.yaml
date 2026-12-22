@@ -15,6 +15,9 @@ personal:
   website: https://example.com
   linkedin: https://www.linkedin.com/in/alex-example
   github: https://github.com/alex-example
+  # Optional photo (.jpg, .png or .pdf), relative to this file; shown by the
+  # modern and sidebar templates. Never sent to the LLM.
+  # photo: photo.jpg
 
 summary: >
   Data scientist with 6 years of experience building ML systems in production.

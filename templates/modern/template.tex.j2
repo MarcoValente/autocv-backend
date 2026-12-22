@@ -1,0 +1,171 @@
+((# Modern single-column CV: sans-serif (TeX Gyre Heros), navy accent,
+   contact icons (fontawesome5) and an optional round photo. Single column
+   keeps it easy for applicant-tracking systems to read. See
+   src/autocv/templates.py for the delimiter syntax; values are LaTeX-escaped
+   automatically. #))
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{tgheros}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage[margin=1.6cm,top=1.4cm,bottom=1.4cm]{geometry}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usepackage{fontawesome5}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{accent}{RGB}{30,70,130}
+\definecolor{muted}{RGB}{105,112,122}
+\definecolor{hair}{RGB}{200,206,214}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\linespread{1.08}
+\setlist[itemize]{leftmargin=1.1em,itemsep=1.5pt,topsep=3pt,parsep=0pt,
+  label={\textcolor{accent}{\scriptsize\raisebox{0.15ex}{$\bullet$}}}}
+
+% Section title: capitals in the accent colour, then a hairline filling the
+% rest of the line. No letter-spacing: PDF text extraction (and so applicant-
+% tracking systems) would read spaced letters as "P R O F I L E".
+\newcommand{\cvsection}[1]{%
+  \par\vspace{1.0em}%
+  {\color{accent}\bfseries\MakeUppercase{#1}}%
+  \hspace{0.6em}{\color{hair}\leaders\hrule height 0.6pt depth -0.1pt\hfill}\par
+  \vspace{0.45em}}
+
+% Entry header: title and dates on one line, organization and place below.
+\newcommand{\cventry}[4]{%
+  {\bfseries #1}\hfill{\small\color{muted}#3}\par
+  {\color{accent}#2}\hfill{\small\color{muted}#4}\par}
+
+% One contact item: icon + text, kept together; lines wrap between items.
+\newcommand{\contact}[2]{\mbox{{\color{accent}#1}\hspace{0.4em}#2}\hspace{1.1em plus 0.4em}\ignorespaces}
+
+% Round photo. The image is scaled so its shorter side fills the circle,
+% then clipped: works for portrait and landscape images alike.
+\newcommand{\roundphoto}[2]{%
+  \setbox0=\hbox{\includegraphics{#1}}%
+  \ifdim\wd0>\ht0 \def\photosize{height=#2}\else\def\photosize{width=#2}\fi
+  \begin{tikzpicture}[baseline=(current bounding box.center)]
+    \begin{scope}
+      \clip (0,0) circle (#2/2);
+      \edef\photonode{\noexpand\node at (0,0) {\noexpand\includegraphics[\photosize]{#1}};}%
+      \photonode
+    \end{scope}
+    \draw[hair, line width=0.8pt] (0,0) circle (#2/2);
+  \end{tikzpicture}}
+
+\begin{document}
+
+% ---------------------------------------------------------------- Header
+\begin{minipage}[c]{((* if photo *))0.78((* else *))1.0((* endif *))\linewidth}
+  {\fontsize{26}{30}\selectfont\bfseries\color{accent}((( personal.name )))}\par
+((* if headline *))
+  \vspace{0.35em}
+  {\large\color{muted}((( headline )))}\par
+((* endif *))
+  \vspace{0.7em}
+  {\small\raggedright
+((* if personal.location *))
+  \contact{\faMapMarker*}{((( personal.location )))}
+((* endif *))
+((* if personal.email *))
+  \contact{\faEnvelope[regular]}{\href{mailto:((( personal.email | url )))}{((( personal.email )))}}
+((* endif *))
+((* if personal.phone *))
+  \contact{\faPhone}{((( personal.phone )))}
+((* endif *))
+((* if personal.website *))
+  \contact{\faGlobe}{\href{((( personal.website | url )))}{((( personal.website | strip_scheme )))}}
+((* endif *))
+((* if personal.linkedin *))
+  \contact{\faLinkedin}{\href{((( personal.linkedin | url )))}{((( personal.linkedin | strip_scheme )))}}
+((* endif *))
+((* if personal.github *))
+  \contact{\faGithub}{\href{((( personal.github | url )))}{((( personal.github | strip_scheme )))}}
+((* endif *))
+  \par}
+\end{minipage}%
+((* if photo *))
+\hfill
+\begin{minipage}[c]{0.2\linewidth}
+  \raggedleft\roundphoto{((( photo )))}{2.9cm}
+\end{minipage}
+((* endif *))
+\par
+
+((* if summary *))
+\cvsection{Profile}
+((( summary )))\par
+((* endif *))
+
+((* if experiences *))
+\cvsection{Experience}
+((* for job in experiences *))
+\cventry{((( job.title )))}{((( job.organization )))}{((( job.start | date ))) -- ((( job.end | date )))}{((( job.location or "" )))}
+((* if job.bullets *))
+\begin{itemize}
+((* for b in job.bullets *))
+  \item ((( b )))
+((* endfor *))
+\end{itemize}
+((* endif *))
+((* if not loop.last *))\vspace{0.65em}((* endif *))
+
+((* endfor *))
+((* endif *))
+
+((* if projects *))
+\cvsection{Projects}
+((* for p in projects *))
+{\bfseries ((* if p.url *))\href{((( p.url | url )))}{((( p.name )))}~{\color{accent}\scriptsize\faExternalLink*}((* else *))((( p.name )))((* endif *))}\hfill{\small\color{muted}((* if p.start *))((( p.start | date )))((* if p.end *)) -- ((( p.end | date )))((* endif *))((* endif *))}\par
+((* if p.bullets *))
+\begin{itemize}
+((* for b in p.bullets *))
+  \item ((( b )))
+((* endfor *))
+\end{itemize}
+((* endif *))
+((* if not loop.last *))\vspace{0.5em}((* endif *))
+
+((* endfor *))
+((* endif *))
+
+((* if education *))
+\cvsection{Education}
+((* for e in education *))
+\cventry{((( e.degree )))}{((( e.institution )))}{((* if e.start *))((( e.start | date ))) -- ((* endif *))((( e.end | date )))}{((( e.location or "" )))}
+((* if e.details *))
+\begin{itemize}
+((* for d in e.details *))
+  \item ((( d )))
+((* endfor *))
+\end{itemize}
+((* endif *))
+((* if not loop.last *))\vspace{0.5em}((* endif *))
+
+((* endfor *))
+((* endif *))
+
+((* if skills *))
+\cvsection{Skills}
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{0.22\linewidth}X@{}}
+((* for g in skills *))
+((( g.category ))) & ((* for item in g.items *))((( item )))((* if not loop.last *)){\color{muted}\enspace\textperiodcentered\enspace}((* endif *))((* endfor *)) \\[2pt]
+((* endfor *))
+\end{tabularx}
+((* endif *))
+
+((* if languages *))
+\cvsection{Languages}
+((* for l in languages *))
+{\bfseries ((( l.language )))}~{\color{muted}((( l.level )))}((* if not loop.last *))\hspace{1.5em}((* endif *))
+((* endfor *))
+\par
+((* endif *))
+
+\end{document}

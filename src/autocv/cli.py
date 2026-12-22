@@ -24,7 +24,7 @@ from .llm import DEFAULT_MODEL, EFFORTS, LLMError
 from .log import setup_logging
 from .pipeline import rerender, run_build
 from .render import RenderError
-from .templates import TemplateError, list_templates
+from .templates import DEFAULT_TEMPLATE, TemplateError, list_templates
 
 # Output convention: a command's *result* (PDF path, template list, validation
 # summary) goes to stdout with click.echo, so scripts can rely on it whatever
@@ -99,39 +99,11 @@ profile_option = click.option(
 template_option = click.option(
     "--template",
     type=click.Choice(_template_names()),
-    default="simple",
+    default=DEFAULT_TEMPLATE,
     show_default=True,
 )
 no_compile_option = click.option(
     "--no-compile", is_flag=True, help="Write cv.tex only, skip latexmk."
-)
-
-
-def _load_env_file(ctx: click.Context, param: click.Parameter, path: Path | None) -> None:
-    # Opt-in only: nothing is loaded unless --env-file is given, so secrets in
-    # a .env never reach the process by accident.
-    if path is None:
-        return
-    # Imported here so the dependency is only touched when the option is used.
-    from dotenv import load_dotenv
-
-    # override=False: variables already exported in the shell win over the
-    # file, matching the usual dotenv convention.
-    load_dotenv(path, override=False)
-
-
-env_file_option = click.option(
-    "--env-file",
-    type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    # Eager options are processed before the others, so variables from the
-    # file are already set when Click resolves envvar-backed options such as
-    # --model (AUTOCV_MODEL). expose_value=False keeps it out of the
-    # command's arguments: its only job is the side effect.
-    is_eager=True,
-    expose_value=False,
-    callback=_load_env_file,
-    help="Load environment variables (e.g. OPENAI_API_KEY) from this file. "
-    "Variables already set in the shell take precedence.",
 )
 
 
@@ -186,7 +158,6 @@ def main(verbose: bool, quiet: bool) -> None:
 )
 @no_compile_option
 @profile_option
-@env_file_option
 def build(
     job: Path,
     template: str,
@@ -234,6 +205,8 @@ def templates() -> None:
 def validate(profile: Path) -> None:
     """Validate the profile database."""
     p = load_profile(profile)
+    if p.personal.photo and not Path(p.personal.photo).is_file():
+        log.warning("Photo not found: %s (CVs will be built without it).", p.personal.photo)
     click.echo(
         f"OK: {p.personal.name} - {len(p.experiences)} experiences, "
         f"{len(p.projects)} projects, {len(p.education)} education entries"

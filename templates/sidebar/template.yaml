@@ -1,0 +1,13 @@
+description: Two-column CV with a tinted sidebar (photo, contact, skills, languages); more visual, less ATS-friendly than modern.
+engine: pdflatex
+guidance: |
+  Target one page, two at most. The main column is narrow (about 75
+  characters per line), so keep text tight.
+  Include at most 4 experiences with 2-4 bullets each; older or less relevant
+  roles get fewer bullets. Each bullet should fit on 1-2 lines of the narrow
+  column (about 150 characters at most).
+  At most 2 projects.
+  Skills sit in a narrow sidebar: at most 4 skill groups with up to 6 short
+  items each, and category names of 1-2 words.
+  The headline is one short line (a role title, at most about 40 characters).
+  The summary is 2-3 sentences.

@@ -1,10 +1,10 @@
 import logging
-import os
 import shutil
+import struct
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
-from unittest import mock
 
 import yaml
 from click.testing import CliRunner
@@ -15,9 +15,17 @@ from autocv.database import ProfileError, load_profile
 from autocv.llm import LLMError, get_provider
 from autocv.models import SkillGroup, TailoredCV, TailoredEntry
 from autocv.pipeline import run_build
-from autocv.render import compile_pdf, latex_escape, render_tex, tailored_profile_yaml
-from autocv.tailor import tailor, validate_tailored
-from autocv.templates import get_template, list_templates
+from autocv.pipeline import render_outputs
+from autocv.render import (
+    _date,
+    compile_pdf,
+    copy_photo,
+    latex_escape,
+    render_tex,
+    tailored_profile_yaml,
+)
+from autocv.tailor import build_user_prompt, tailor, validate_tailored
+from autocv.templates import DEFAULT_TEMPLATE, get_template, list_templates
 
 EXAMPLE_PROFILE = PROJECT_ROOT / "data" / "profile.example.yaml"
 EXAMPLE_JOB = PROJECT_ROOT / "data" / "jobs" / "example-job.txt"
@@ -35,6 +43,24 @@ try:
     HAS_SERVER = True
 except ImportError:
     HAS_SERVER = False
+
+
+def _write_png(path: Path) -> Path:
+    """Write a tiny valid PNG (a 2x3 grey image), standing in for a photo."""
+    w, h = 2, 3
+    raw = b"".join(b"\x00" + b"\x80\x80\x80" * w for _ in range(h))
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw))
+        + chunk(b"IEND", b"")
+    )
+    return path
 
 
 class _TempDirMixin:
@@ -76,10 +102,17 @@ class DatabaseTests(_TempDirMixin, unittest.TestCase):
         with self.assertRaisesRegex(ProfileError, "Duplicate"):
             load_profile(bad)
 
+    def test_photo_path_is_relative_to_profile(self):
+        path = self.tmp / "p.yaml"
+        path.write_text("personal: {name: X, photo: me.png}\n")
+        self.assertEqual(load_profile(path).personal.photo, str(self.tmp / "me.png"))
+
 
 class TemplateTests(unittest.TestCase):
     def test_templates_discovered(self):
-        self.assertIn("simple", {t.name for t in list_templates()})
+        names = {t.name for t in list_templates()}
+        self.assertLessEqual({"simple", "modern", "sidebar"}, names)
+        self.assertIn(DEFAULT_TEMPLATE, names)
 
 
 class _FakeProvider:
@@ -123,6 +156,12 @@ class TailorTests(_ProfileMixin, unittest.TestCase):
         self.assertIn("Unknown education id: bogus", fake.calls[1])
         self.assertIn("Unknown education id: bogus", logs.output[0])
 
+    def test_prompt_leaves_out_photo(self):
+        self.profile.personal.photo = "/secret/path/me.jpg"
+        prompt = build_user_prompt(self.profile, "job", self.template)
+        self.assertNotIn("me.jpg", prompt)
+        self.assertIn("Alex Example", prompt)
+
     def test_unknown_provider(self):
         with self.assertRaises(LLMError):
             get_provider("nope:x", profile=self.profile)
@@ -156,12 +195,53 @@ class RenderTests(_ProfileMixin, _TempDirMixin, unittest.TestCase):
         )
         self.assertEqual(data["rationale"], self.offline_cv.rationale)
 
+    def test_date_filter(self):
+        self.assertEqual(_date("2022-01"), "Jan 2022")
+        self.assertEqual(_date("2019-12-31"), "Dec 2019")
+        # Anything that isn't YYYY-MM(-DD) is printed as written.
+        for value in ("2019", "Present", "Spring 2020", "2020-13", ""):
+            self.assertEqual(_date(value), value)
+        tex = render_tex(self.offline_cv, self.profile, self.template)
+        self.assertIn("Jan 2022", tex)
+        self.assertNotIn("2022-01", tex)
+
+    def test_photo_copied_and_used(self):
+        self.profile.personal.photo = str(_write_png(self.tmp / "me.png"))
+        out = self.tmp / "run"
+        self.assertEqual(copy_photo(self.profile, out), "photo.png")
+        self.assertTrue((out / "photo.png").exists())
+        tex = render_tex(self.offline_cv, self.profile, get_template("modern"), photo="photo.png")
+        self.assertIn(r"\roundphoto{photo.png}", tex)
+        # The host path is not part of the tailored profile.
+        self.assertNotIn("photo", yaml.safe_load(
+            tailored_profile_yaml(self.offline_cv, self.profile))["personal"])
+
+    def test_missing_photo_warns_and_is_skipped(self):
+        self.profile.personal.photo = str(self.tmp / "missing.jpg")
+        with self.assertLogs("autocv.render", level="WARNING") as logs:
+            output = render_outputs(
+                self.offline_cv, self.profile, get_template("modern"), self.tmp, compile_=False
+            )
+        self.assertIn("Photo not found", logs.output[0])
+        self.assertNotIn("roundphoto{", output.read_text())
+
     @unittest.skipUnless(HAS_LATEXMK, "latexmk not installed")
     def test_compile_pdf(self):
         tex = render_tex(self.offline_cv, self.profile, self.template)
         pdf = compile_pdf(tex, self.template, self.tmp)
         self.assertTrue(pdf.exists())
         self.assertGreater(pdf.stat().st_size, 1000)
+
+    @unittest.skipUnless(HAS_LATEXMK, "latexmk not installed")
+    def test_every_template_compiles_with_and_without_photo(self):
+        photo = _write_png(self.tmp / "me.png")
+        for tmpl in list_templates():
+            for with_photo in (False, True):
+                with self.subTest(template=tmpl.name, photo=with_photo):
+                    self.profile.personal.photo = str(photo) if with_photo else None
+                    out = self.tmp / f"{tmpl.name}-{with_photo}"
+                    pdf = render_outputs(self.offline_cv, self.profile, tmpl, out, compile_=True)
+                    self.assertGreater(pdf.stat().st_size, 1000)
 
 
 class PipelineTests(_TempDirMixin, unittest.TestCase):
@@ -262,41 +342,6 @@ class CliTests(_TempDirMixin, unittest.TestCase):
         self.assertEqual(result.exit_code, 0, result.output)
         self.assertIn("Tailoring with offline:", result.output)
 
-    def _build_with_env_file(self, contents, env=None):
-        env_file = self.tmp / "test.env"
-        env_file.write_text(contents, encoding="utf-8")
-        # load_dotenv writes straight into os.environ, which CliRunner does not
-        # restore; patch.dict puts it back after the test.
-        with mock.patch.dict(os.environ):
-            os.environ.pop("AUTOCV_MODEL", None)
-            return self.invoke(
-                ["build", "--job", str(EXAMPLE_JOB), "--profile", str(EXAMPLE_PROFILE),
-                 "--out", str(self.tmp / "out"), "--no-compile",
-                 "--env-file", str(env_file)],
-                env=env,
-            )
-
-    def test_env_file_sets_variables(self):
-        # AUTOCV_MODEL coming from the file proves the file is loaded before
-        # Click resolves envvar-backed options.
-        result = self._build_with_env_file("AUTOCV_MODEL=offline\n")
-        self.assertEqual(result.exit_code, 0, result.output)
-        self.assertIn("Tailoring with offline:", result.output)
-
-    def test_env_file_does_not_override_shell(self):
-        result = self._build_with_env_file(
-            "AUTOCV_MODEL=nope:x\n", env={"AUTOCV_MODEL": "offline"}
-        )
-        self.assertEqual(result.exit_code, 0, result.output)
-        self.assertIn("Tailoring with offline:", result.output)
-
-    def test_env_file_must_exist(self):
-        result = self.invoke(
-            ["build", "--job", str(EXAMPLE_JOB), "--env-file", str(self.tmp / "missing.env")]
-        )
-        self.assertEqual(result.exit_code, 2)
-        self.assertIn("missing.env", result.output)
-
     def test_domain_error_is_clean(self):
         result = self.invoke(["validate", "--profile", str(self.tmp / "missing.yaml")])
         self.assertEqual(result.exit_code, 1)
@@ -359,6 +404,30 @@ class ServerTests(_TempDirMixin, unittest.TestCase):
         names = zipfile.ZipFile(io.BytesIO(response.content)).namelist()
         self.assertIn("tailored.json", names)
         self.assertFalse(out.exists())
+
+    def test_uploaded_photo_is_used(self):
+        photo = _write_png(self.tmp / "me.png").read_bytes()
+        files = {
+            "profile": ("profile.yaml", EXAMPLE_PROFILE.read_bytes()),
+            "job": ("example-job.txt", EXAMPLE_JOB.read_bytes()),
+            "photo": ("me.png", photo),
+        }
+        response = self.client.post(
+            "/build", files=files, data={"model": "offline", "compile": "false"}
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        archive = zipfile.ZipFile(io.BytesIO(response.content))
+        self.assertEqual(archive.read("photo.png"), photo)
+        self.assertIn(r"\roundphoto{photo.png}", archive.read("cv.tex").decode())
+
+    def test_photo_with_wrong_type_is_422(self):
+        files = {
+            "profile": ("profile.yaml", EXAMPLE_PROFILE.read_bytes()),
+            "job": ("example-job.txt", EXAMPLE_JOB.read_bytes()),
+            "photo": ("me.gif", b"GIF89a"),
+        }
+        response = self.client.post("/build", files=files, data={"model": "offline"})
+        self.assertEqual(response.status_code, 422)
 
     def test_invalid_profile_is_422(self):
         with self.assertLogs("autocv.server", level="WARNING"):

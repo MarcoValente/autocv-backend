@@ -1,0 +1,10 @@
+description: Modern single-column CV (sans-serif, contact icons, optional photo); reads well in applicant-tracking systems.
+engine: pdflatex
+guidance: |
+  Target one page, two at most.
+  Include at most 4 experiences with 2-5 bullets each; older or less relevant
+  roles get fewer bullets. Each bullet should fit on 1-2 lines (about 110
+  characters per line).
+  At most 2 projects. At most 5 skill groups with up to 8 items each; keep
+  skill category names short (1-2 words).
+  The headline is one short line (a role title, at most about 60 characters).

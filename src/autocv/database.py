@@ -51,6 +51,11 @@ def load_profile(path: Path) -> Profile:
     dupes = [i for i, n in Counter(ids).items() if n > 1]
     if dupes:
         raise ProfileError(f"Duplicate ids in {path}: {', '.join(dupes)}")
+    if profile.personal.photo:
+        # Existence is checked at render time (render.copy_photo), with a
+        # warning instead of an error: the API replaces the photo with an
+        # uploaded file, and a CV without a photo is still a usable result.
+        profile.personal.photo = str(path.parent / profile.personal.photo)
     log.debug(
         "Loaded profile %s: %d experiences, %d projects, %d education entries, %d skills",
         path, len(profile.experiences), len(profile.projects), len(profile.education),

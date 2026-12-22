@@ -7,8 +7,8 @@ default, and docker-compose.yml publishes the port on localhost only.
 Endpoints:
 * GET  /health     -> {"status": "ok"}
 * GET  /templates  -> available templates
-* POST /build      -> multipart form (profile, job, optional template/model/
-                      effort/compile); returns the run folder as a zip.
+* POST /build      -> multipart form (profile, job, optional photo/template/
+                      model/effort/compile); returns the run folder as a zip.
 * GET  /docs       -> interactive API documentation (FastAPI built-in)
 
 Each build runs the same pipeline as `autocv build` (pipeline.run_build). By
@@ -37,8 +37,8 @@ from .database import ProfileError
 from .job import JobError
 from .llm import EFFORTS, LLMError
 from .pipeline import run_build
-from .render import RenderError
-from .templates import TemplateError, list_templates
+from .render import PHOTO_SUFFIXES, RenderError
+from .templates import DEFAULT_TEMPLATE, TemplateError, list_templates
 
 log = logging.getLogger(__name__)
 
@@ -115,7 +115,10 @@ def create_app(out_root: Path | None = None, keep_runs: bool = True) -> FastAPI:
     def build(
         profile: UploadFile = File(..., description="Profile YAML (same format as data/profile.yaml)"),
         job: UploadFile = File(..., description="Job description, .pdf or .txt"),
-        template: str = Form("simple"),
+        photo: UploadFile | None = File(
+            None, description="Optional photo (.jpg, .png or .pdf), for templates that show one"
+        ),
+        template: str = Form(DEFAULT_TEMPLATE),
         model: str | None = Form(None, description="provider:model; default: $AUTOCV_MODEL or the built-in default"),
         effort: str | None = Form(None, description=f"One of {', '.join(EFFORTS)}"),
         compile: bool = Form(True, description="false: skip LaTeX, return cv.tex only"),
@@ -133,6 +136,19 @@ def create_app(out_root: Path | None = None, keep_runs: bool = True) -> FastAPI:
             profile_path.write_bytes(profile.file.read())
             job_path = Path(tmp) / _job_filename(job.filename)
             job_path.write_bytes(job.file.read())
+            # The profile's own `photo:` path means nothing on the server, so
+            # only an uploaded photo is used. Like the job file, the client's
+            # file name only contributes its (checked) suffix.
+            photo_path = None
+            if photo is not None and photo.filename:
+                suffix = Path(photo.filename).suffix.lower()
+                if suffix not in PHOTO_SUFFIXES:
+                    return JSONResponse(
+                        status_code=422,
+                        content={"error": f"Photo must be one of: {', '.join(sorted(PHOTO_SUFFIXES))}."},
+                    )
+                photo_path = Path(tmp) / f"upload-photo{suffix}"
+                photo_path.write_bytes(photo.file.read())
 
             with build_lock:
                 result = run_build(
@@ -142,6 +158,7 @@ def create_app(out_root: Path | None = None, keep_runs: bool = True) -> FastAPI:
                     compile_=compile,
                     # Name the run folder after the uploaded file, not "job".
                     name=Path(job.filename or "job").stem,
+                    photo=photo_path,
                 )
             # Zipped before the temporary folder is deleted. run_build has
             # already closed run.log, so nothing holds files open.

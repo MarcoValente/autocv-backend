@@ -79,6 +79,24 @@ def _strip_scheme(value: str | None) -> str:
     return re.sub(r"^https?://(www\.)?", "", value or "").rstrip("/")
 
 
+_MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+_ISO_MONTH_RE = re.compile(r"(\d{4})-(\d{2})(?:-\d{2})?")
+
+
+def _date(value: str | None) -> str:
+    """Display form of a profile date: "2022-01" -> "Jan 2022".
+
+    Profiles use ISO-like dates because they sort and are unambiguous; only
+    "YYYY-MM" and "YYYY-MM-DD" are reformatted. Anything else ("2019",
+    "Present", "Spring 2020") is printed as written. Month names are fixed
+    English abbreviations, independent of the machine's locale.
+    """
+    m = _ISO_MONTH_RE.fullmatch((value or "").strip())
+    if not m or not 1 <= int(m.group(2)) <= 12:
+        return value or ""
+    return f"{_MONTHS[int(m.group(2)) - 1]} {m.group(1)}"
+
+
 def make_env(template_dir: Path) -> jinja2.Environment:
     """Create a Jinja2 environment configured for writing LaTeX."""
     env = jinja2.Environment(
@@ -110,6 +128,7 @@ def make_env(template_dir: Path) -> jinja2.Environment:
     env.filters["url"] = _url
     env.filters["raw"] = Markup  # print as-is, for intentional LaTeX
     env.filters["strip_scheme"] = _strip_scheme
+    env.filters["date"] = _date
     return env
 
 
@@ -117,7 +136,8 @@ def build_context(cv: TailoredCV, profile: Profile) -> dict:
     """Merge LLM wording with profile facts. Facts never come from the LLM.
 
     The returned dict holds the variables a template can use: personal,
-    headline, summary, experiences, projects, education, skills, languages.
+    headline, summary, experiences, projects, education, skills, languages,
+    and photo (set by render_tex; None here).
     """
     # Look-up tables: id -> profile entry.
     exps = {e.id: e for e in profile.experiences}
@@ -137,6 +157,9 @@ def build_context(cv: TailoredCV, profile: Profile) -> dict:
         "education": [edus[i] for i in cv.education_ids],
         "skills": cv.skills,
         "languages": profile.languages,
+        # File name of the photo copied next to the .tex (see copy_photo),
+        # or None. Templates use this, not personal.photo (a host path).
+        "photo": None,
     }
 
 
@@ -160,7 +183,7 @@ def tailored_profile(cv: TailoredCV, profile: Profile) -> dict:
     """
     ctx = build_context(cv, profile)
     return _clean({
-        "personal": profile.personal.model_dump(exclude_none=True),
+        "personal": profile.personal.model_dump(exclude_none=True, exclude={"photo"}),
         # Stripped: a trailing newline (common in YAML block text) would
         # make the dumper write the value as an awkward quoted string.
         "headline": cv.headline.strip(),
@@ -181,11 +204,50 @@ def tailored_profile_yaml(cv: TailoredCV, profile: Profile) -> str:
     return yaml.safe_dump(tailored_profile(cv, profile), sort_keys=False, allow_unicode=True)
 
 
-def render_tex(cv: TailoredCV, profile: Profile, template: Template) -> str:
-    """Fill the template with the CV data and return the LaTeX source."""
+# Image formats pdflatex, xelatex and lualatex can all include.
+PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png", ".pdf"}
+
+
+def copy_photo(profile: Profile, out_dir: Path) -> str | None:
+    """Copy the profile's photo into out_dir as photo.<ext>; return that name.
+
+    Returns None (with a warning) when the profile names a photo that is
+    missing or not an image LaTeX can include, so the CV is still built.
+    """
+    if not profile.personal.photo:
+        return None
+    src = Path(profile.personal.photo)
+    suffix = src.suffix.lower()
+    if suffix not in PHOTO_SUFFIXES:
+        log.warning(
+            "Photo %s is not a %s file; building the CV without it.",
+            src, "/".join(sorted(PHOTO_SUFFIXES)),
+        )
+        return None
+    if not src.is_file():
+        log.warning("Photo not found: %s; building the CV without it.", src)
+        return None
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # A fixed name: the user's file name may contain spaces or characters
+    # that \includegraphics can't handle.
+    name = "photo" + (".jpg" if suffix == ".jpeg" else suffix)
+    shutil.copy2(src, out_dir / name)
+    log.debug("Copied photo %s to %s", src, out_dir / name)
+    return name
+
+
+def render_tex(
+    cv: TailoredCV, profile: Profile, template: Template, photo: str | None = None
+) -> str:
+    """Fill the template with the CV data and return the LaTeX source.
+
+    ``photo`` is the file name copy_photo returned; the file must be next to
+    the .tex when it is compiled.
+    """
     env = make_env(template.path)
     try:
-        return env.get_template(TEMPLATE_FILE).render(**build_context(cv, profile))
+        context = {**build_context(cv, profile), "photo": photo}
+        return env.get_template(TEMPLATE_FILE).render(**context)
     except jinja2.TemplateError as exc:
         raise RenderError(f"Template '{template.name}' failed to render: {exc}") from exc
 

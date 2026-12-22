@@ -21,6 +21,11 @@ data/profile.yaml
 # Real job descriptions; only the example is committed.
 data/jobs/*
 !data/jobs/example-job.txt
+# Photos for the profile's `photo:` field.
+data/*.jpg
+data/*.jpeg
+data/*.png
+data/*.pdf
 
 # --- Generated output -----------------------------------------------------
 output/

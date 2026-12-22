@@ -20,7 +20,7 @@ from .job import read_job_description
 from .llm import LLMError, get_provider
 from .log import run_log
 from .models import Profile, TailoredCV
-from .render import compile_pdf, render_tex, tailored_profile_yaml
+from .render import compile_pdf, copy_photo, render_tex, tailored_profile_yaml
 from .tailor import tailor, validate_tailored
 from .templates import Template, get_template
 
@@ -63,15 +63,19 @@ def run_build(
     out_root: Path,
     compile_: bool = True,
     name: str | None = None,
+    photo: Path | None = None,
 ) -> BuildResult:
     """Tailor a CV to a job and write a new run folder under ``out_root``.
 
     ``name`` sets the run folder's prefix (default: the job file's name); the
-    API passes the uploaded file's original name here.
+    API passes the uploaded file's original name here. ``photo`` replaces
+    the profile's photo (the API's uploaded image).
     """
     # 1. Load all inputs first, so a bad profile or file fails before any
     #    (paid) LLM call is made.
     profile = load_profile(profile_path)
+    if photo is not None:
+        profile.personal.photo = str(photo)
     tmpl = get_template(template)
     job_text = read_job_description(job_path)
     provider = get_provider(model, profile=profile, effort=effort)
@@ -117,8 +121,10 @@ def render_outputs(
 ) -> Path:
     """Write tailored-profile.yaml and cv.tex, then compile cv.pdf unless
     ``compile_`` is false. Returns the PDF path, or the .tex path."""
-    tex = render_tex(cv, profile, template)
     out_dir.mkdir(parents=True, exist_ok=True)
+    # Copied even with compile_=False, so cv.tex can be compiled by hand.
+    photo = copy_photo(profile, out_dir)
+    tex = render_tex(cv, profile, template, photo=photo)
     # Written before compiling, so it exists even if LaTeX fails.
     yaml_path = out_dir / "tailored-profile.yaml"
     yaml_path.write_text(tailored_profile_yaml(cv, profile), encoding="utf-8")

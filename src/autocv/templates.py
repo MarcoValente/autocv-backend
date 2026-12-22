@@ -25,6 +25,7 @@ from . import PROJECT_ROOT
 
 TEMPLATES_DIR = PROJECT_ROOT / "templates"
 TEMPLATE_FILE = "template.tex.j2"  # a folder without this file is ignored
+DEFAULT_TEMPLATE = "modern"
 # pdflatex is the classic choice; xelatex/lualatex are needed for templates
 # that load system fonts (fontspec) or need full Unicode.
 ENGINES = {"pdflatex", "xelatex", "lualatex"}

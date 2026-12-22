@@ -1,21 +1,28 @@
-# The autocv HTTP API, for local use:
+# autocv with Docker Compose, two services from one image:
 #
-#   docker compose up --build
-#   open http://127.0.0.1:8000/docs
+#   docker compose up --build              # HTTP API on http://127.0.0.1:8000/docs
+#   docker compose run --rm cli build ...  # the CLI, one run per command
 #
 # API keys come from .env (OPENAI_API_KEY=..., ANTHROPIC_API_KEY=...,
 # optionally AUTOCV_MODEL=...). Docker Compose reads that file on the host and
 # passes the values to the container; they are never built into the image.
+
+# Settings shared by both services (merged in with <<: *autocv).
+x-autocv: &autocv
+  build: .
+  image: autocv
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    TZ: ${TZ:-UTC}
+
 services:
   autocv-api:
-    build: .
-    image: autocv
+    <<: *autocv
     # 0.0.0.0 inside the container; the port mapping below is what limits
     # access to this machine.
     command: ["serve", "--host", "0.0.0.0", "--port", "8000"]
-    env_file:
-      - path: .env
-        required: false
     environment:
       TZ: ${TZ:-UTC}
       # The zip returned by POST /build is the result; don't keep run folders
@@ -27,3 +34,16 @@ services:
     # volumes:
     #   # Every build's run folder is also kept here.
     #   - ./output:/out
+
+  cli:
+    <<: *autocv
+    # Only started by `docker compose run cli ...`, never by `up`.
+    profiles: ["cli"]
+    volumes:
+      # data/ is /in: data/profile.yaml is the default profile
+      # (AUTOCV_PROFILE=/in/profile.yaml) and data/jobs/x.pdf is /in/jobs/x.pdf.
+      - ./data:/in:ro
+      - ./output:/out
+      # Templates from the working tree, so template edits apply without
+      # rebuilding the image.
+      - ./templates:/app/templates:ro

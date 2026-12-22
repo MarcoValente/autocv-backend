@@ -1,0 +1,197 @@
+((# Two-column CV: a tinted sidebar (photo, contact, skills, languages) next
+   to the main column (name, profile, experience, projects, education).
+   Sans-serif (TeX Gyre Heros), navy accent, contact icons (fontawesome5).
+   More visual than a single column, but some applicant-tracking systems
+   read two-column PDFs out of order; prefer `modern` for online portals.
+   See src/autocv/templates.py for the delimiter syntax; values are
+   LaTeX-escaped automatically. #))
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{tgheros}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage[left=10mm,right=14mm,top=14mm,bottom=14mm]{geometry}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usepackage{eso-pic}
+\usepackage{paracol}
+\usepackage{fontawesome5}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{accent}{RGB}{30,70,130}
+\definecolor{muted}{RGB}{105,112,122}
+\definecolor{hair}{RGB}{200,206,214}
+\definecolor{sidebarbg}{RGB}{236,241,247}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\linespread{1.08}
+\setlist[itemize]{leftmargin=1.1em,itemsep=1.5pt,topsep=3pt,parsep=0pt,
+  label={\textcolor{accent}{\scriptsize\raisebox{0.15ex}{$\bullet$}}}}
+
+% Column layout: the sidebar is 52mm wide, then an 18mm gap, then the main
+% column. The tint covers the left margin (10mm), the sidebar and half the
+% gap, on every page.
+\setcolumnwidth{52mm/18mm}
+\AddToShipoutPictureBG{%
+  \AtPageLowerLeft{\color{sidebarbg}\rule{71mm}{\paperheight}}}
+
+% Main column section title: capitals in the accent colour and a hairline.
+% No letter-spacing, which PDF text extraction would read as "P R O F I L E".
+\newcommand{\cvsection}[1]{%
+  \par\vspace{1.0em}%
+  {\color{accent}\bfseries\MakeUppercase{#1}}%
+  \hspace{0.6em}{\color{hair}\leaders\hrule height 0.6pt depth -0.1pt\hfill}\par
+  \vspace{0.45em}}
+% Sidebar section title: the same style, one size smaller.
+\newcommand{\sidesection}[1]{%
+  \par\vspace{1.2em}%
+  {\color{accent}\bfseries\small\MakeUppercase{#1}}%
+  \hspace{0.6em}{\color{hair}\leaders\hrule height 0.6pt depth -0.1pt\hfill}\par
+  \vspace{0.4em}}
+
+% Entry header: title and dates on one line, organization and place below.
+\newcommand{\cventry}[4]{%
+  {\bfseries #1}\hfill{\small\color{muted}#3}\par
+  {\color{accent}#2}\hfill{\small\color{muted}#4}\par}
+
+% Sidebar contact line: fixed-width icon column, text wraps beside it. The
+% icon is a horizontal box: a \color at the start of a \parbox would add an
+% empty first line and push the icon below its text.
+\newcommand{\contact}[2]{%
+  \makebox[1.4em][l]{\color{accent}#1}%
+  \parbox[t]{\dimexpr\linewidth-1.4em}{\raggedright #2}\par\vspace{0.3em}}
+
+% Round photo. The image is scaled so its shorter side fills the circle,
+% then clipped: works for portrait and landscape images alike.
+\newcommand{\roundphoto}[2]{%
+  \setbox0=\hbox{\includegraphics{#1}}%
+  \ifdim\wd0>\ht0 \def\photosize{height=#2}\else\def\photosize{width=#2}\fi
+  \begin{tikzpicture}
+    \begin{scope}
+      \clip (0,0) circle (#2/2);
+      \edef\photonode{\noexpand\node at (0,0) {\noexpand\includegraphics[\photosize]{#1}};}%
+      \photonode
+    \end{scope}
+    \draw[white, line width=2pt] (0,0) circle (#2/2);
+  \end{tikzpicture}}
+
+\begin{document}
+\begin{paracol}{2}
+
+% ================================================================ Sidebar
+((* if photo *))
+{\centering\roundphoto{((( photo )))}{3.6cm}\par}
+\vspace{0.4em}
+((* endif *))
+
+\sidesection{Contact}
+{\small
+((* if personal.location *))
+\contact{\faMapMarker*}{((( personal.location )))}
+((* endif *))
+((* if personal.email *))
+\contact{\faEnvelope[regular]}{\href{mailto:((( personal.email | url )))}{((( personal.email )))}}
+((* endif *))
+((* if personal.phone *))
+\contact{\faPhone}{((( personal.phone )))}
+((* endif *))
+((* if personal.website *))
+\contact{\faGlobe}{\href{((( personal.website | url )))}{((( personal.website | strip_scheme )))}}
+((* endif *))
+((* if personal.linkedin *))
+\contact{\faLinkedin}{\href{((( personal.linkedin | url )))}{((( personal.linkedin | strip_scheme )))}}
+((* endif *))
+((* if personal.github *))
+\contact{\faGithub}{\href{((( personal.github | url )))}{((( personal.github | strip_scheme )))}}
+((* endif *))
+}
+
+((* if skills *))
+\sidesection{Skills}
+{\small\raggedright
+((* for g in skills *))
+{\bfseries ((( g.category )))}\par
+\vspace{0.1em}
+((( g.items | join(", ") )))\par
+((* if not loop.last *))\vspace{0.55em}((* endif *))
+((* endfor *))
+}
+((* endif *))
+
+((* if languages *))
+\sidesection{Languages}
+{\small
+((* for l in languages *))
+{\bfseries ((( l.language )))}\hfill{\color{muted}((( l.level )))}\par
+((* endfor *))
+}
+((* endif *))
+
+% ================================================================ Main column
+\switchcolumn
+
+{\fontsize{26}{30}\selectfont\bfseries\color{accent}((( personal.name )))}\par
+((* if headline *))
+\vspace{0.35em}
+{\large\color{muted}((( headline )))}\par
+((* endif *))
+
+((* if summary *))
+\vspace{0.9em}
+((( summary )))\par
+((* endif *))
+
+((* if experiences *))
+\cvsection{Experience}
+((* for job in experiences *))
+\cventry{((( job.title )))}{((( job.organization )))}{((( job.start | date ))) -- ((( job.end | date )))}{((( job.location or "" )))}
+((* if job.bullets *))
+\begin{itemize}
+((* for b in job.bullets *))
+  \item ((( b )))
+((* endfor *))
+\end{itemize}
+((* endif *))
+((* if not loop.last *))\vspace{0.65em}((* endif *))
+
+((* endfor *))
+((* endif *))
+
+((* if projects *))
+\cvsection{Projects}
+((* for p in projects *))
+{\bfseries ((* if p.url *))\href{((( p.url | url )))}{((( p.name )))}~{\color{accent}\scriptsize\faExternalLink*}((* else *))((( p.name )))((* endif *))}\hfill{\small\color{muted}((* if p.start *))((( p.start | date )))((* if p.end *)) -- ((( p.end | date )))((* endif *))((* endif *))}\par
+((* if p.bullets *))
+\begin{itemize}
+((* for b in p.bullets *))
+  \item ((( b )))
+((* endfor *))
+\end{itemize}
+((* endif *))
+((* if not loop.last *))\vspace{0.5em}((* endif *))
+
+((* endfor *))
+((* endif *))
+
+((* if education *))
+\cvsection{Education}
+((* for e in education *))
+\cventry{((( e.degree )))}{((( e.institution )))}{((* if e.start *))((( e.start | date ))) -- ((* endif *))((( e.end | date )))}{((( e.location or "" )))}
+((* if e.details *))
+\begin{itemize}
+((* for d in e.details *))
+  \item ((( d )))
+((* endfor *))
+\end{itemize}
+((* endif *))
+((* if not loop.last *))\vspace{0.5em}((* endif *))
+
+((* endfor *))
+((* endif *))
+
+\end{paracol}
+\end{document}
