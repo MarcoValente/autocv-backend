@@ -46,6 +46,8 @@ output/
 
 # --- Claude Code ----------------------------------------------------------
 .claude/settings.local.json
+# Local hooks referenced from settings.local.json (e.g. the docker guard)
+.claude/hooks/
 
 # --- macOS ----------------------------------------------------------------
 .DS_Store
