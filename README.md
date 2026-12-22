@@ -32,6 +32,12 @@ Credentials:
 - OpenAI: set `OPENAI_API_KEY`. For an OpenAI-compatible server (e.g. a local
   model), also set `OPENAI_BASE_URL`.
 
+Variables must be exported (`export OPENAI_API_KEY=...`), or `autocv` won't
+see them. To keep keys in a file instead, pass it explicitly:
+`autocv build --env-file .env ...`. No file is loaded unless you ask, and
+variables already exported in the shell take precedence over the file.
+`.env` is gitignored.
+
 ## Your profile database
 
 `data/profile.yaml` holds everything the LLM can use. Put more in it than fits

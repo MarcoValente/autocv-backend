@@ -81,6 +81,34 @@ no_compile_option = click.option(
 )
 
 
+def _load_env_file(ctx: click.Context, param: click.Parameter, path: Path | None) -> None:
+    # Opt-in only: nothing is loaded unless --env-file is given, so secrets in
+    # a .env never reach the process by accident.
+    if path is None:
+        return
+    # Imported here so the dependency is only touched when the option is used.
+    from dotenv import load_dotenv
+
+    # override=False: variables already exported in the shell win over the
+    # file, matching the usual dotenv convention.
+    load_dotenv(path, override=False)
+
+
+env_file_option = click.option(
+    "--env-file",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    # Eager options are processed before the others, so variables from the
+    # file are already set when Click resolves envvar-backed options such as
+    # --model (AUTOCV_MODEL). expose_value=False keeps it out of the
+    # command's arguments: its only job is the side effect.
+    is_eager=True,
+    expose_value=False,
+    callback=_load_env_file,
+    help="Load environment variables (e.g. OPENAI_API_KEY) from this file. "
+    "Variables already set in the shell take precedence.",
+)
+
+
 # Commands ----------------------------------------------------------------------
 
 
@@ -121,6 +149,7 @@ def main() -> None:
 )
 @no_compile_option
 @profile_option
+@env_file_option
 def build(
     job: Path,
     template: str,

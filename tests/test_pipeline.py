@@ -1,7 +1,9 @@
+import os
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from click.testing import CliRunner
 
@@ -153,6 +155,41 @@ class CliTests(_TempDirMixin, unittest.TestCase):
         )
         self.assertEqual(result.exit_code, 0, result.output)
         self.assertIn("Tailoring with offline:", result.output)
+
+    def _build_with_env_file(self, contents, env=None):
+        env_file = self.tmp / "test.env"
+        env_file.write_text(contents, encoding="utf-8")
+        # load_dotenv writes straight into os.environ, which CliRunner does not
+        # restore; patch.dict puts it back after the test.
+        with mock.patch.dict(os.environ):
+            os.environ.pop("AUTOCV_MODEL", None)
+            return self.invoke(
+                ["build", "--job", str(EXAMPLE_JOB), "--profile", str(EXAMPLE_PROFILE),
+                 "--out", str(self.tmp / "out"), "--no-compile",
+                 "--env-file", str(env_file)],
+                env=env,
+            )
+
+    def test_env_file_sets_variables(self):
+        # AUTOCV_MODEL coming from the file proves the file is loaded before
+        # Click resolves envvar-backed options.
+        result = self._build_with_env_file("AUTOCV_MODEL=offline\n")
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertIn("Tailoring with offline:", result.output)
+
+    def test_env_file_does_not_override_shell(self):
+        result = self._build_with_env_file(
+            "AUTOCV_MODEL=nope:x\n", env={"AUTOCV_MODEL": "offline"}
+        )
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertIn("Tailoring with offline:", result.output)
+
+    def test_env_file_must_exist(self):
+        result = self.invoke(
+            ["build", "--job", str(EXAMPLE_JOB), "--env-file", str(self.tmp / "missing.env")]
+        )
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("missing.env", result.output)
 
     def test_domain_error_is_clean(self):
         result = self.invoke(["validate", "--profile", str(self.tmp / "missing.yaml")])

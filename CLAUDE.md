@@ -20,7 +20,7 @@ uv run autocv validate                     # check data/profile.yaml
 
 `--model offline` exercises the whole pipeline (render + latexmk) with no API calls; prefer it when testing template or rendering changes. `--no-compile` writes only `cv.tex`, which helps when debugging a template that fails in LaTeX. Compile tests are skipped (`unittest.skipUnless`) if `latexmk` is missing.
 
-Real LLM runs need credentials: `ANTHROPIC_API_KEY` or an `ant auth login` profile for `anthropic:*`, `OPENAI_API_KEY` (plus optional `OPENAI_BASE_URL`) for `openai:*`.
+Real LLM runs need credentials: `ANTHROPIC_API_KEY` or an `ant auth login` profile for `anthropic:*`, `OPENAI_API_KEY` (plus optional `OPENAI_BASE_URL`) for `openai:*`. `build --env-file PATH` loads them from a dotenv file (opt-in, never automatic; shell variables win). Claude Code's sandbox denies reading `.env` files, so tests use names like `test.env`.
 
 Tests in `tests/test_pipeline.py` assert on content of `data/profile.example.yaml` (e.g. `Acme Analytics AG`, an `&` that must render as `\&`), so editing the example profile can break them.
 
