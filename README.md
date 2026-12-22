@@ -100,6 +100,42 @@ Each run writes `output/<job>-<timestamp>/` with:
   timings, token usage, LaTeX output, and the full prompts and model replies.
   Like everything in `output/`, it contains your personal data.
 
+## Docker
+
+The image bundles Python, autocv and a minimal TeX Live, so Docker is all you
+need. Build it once:
+
+```bash
+docker build -t autocv .
+```
+
+Put your inputs in a folder (here `./in`, holding `profile.yaml` and the job
+ad), and get each run folder back in `./output`:
+
+```bash
+docker run --rm \
+  -e OPENAI_API_KEY \
+  -v "$PWD/in:/in:ro" -v "$PWD/output:/out" \
+  autocv build --job /in/job.pdf --model openai:<model-id>
+```
+
+- `/in/profile.yaml` is the default profile inside the container (`AUTOCV_PROFILE`);
+  pass `--profile /in/other.yaml` to use another file.
+- Run folders are written to `/out` (`AUTOCV_OUT`), with the same files as a
+  local run (`cv.pdf`, `tailored.json`, `tailored-profile.yaml`, `run.log`, ...).
+- API keys are passed at run time, never built into the image: `-e OPENAI_API_KEY`
+  / `-e ANTHROPIC_API_KEY` forward them from your shell, or use Docker's own
+  `--env-file .env`. `ant auth login` (browser sign-in) doesn't work in a
+  container, so Claude needs `ANTHROPIC_API_KEY` there.
+- `-e AUTOCV_LOG_LEVEL=DEBUG` for more output; `-e TZ=Europe/Zurich` for local
+  time in run folder names (the default is UTC).
+- On Linux, add `--user "$(id -u):$(id -g)"` so the output files belong to you.
+- Every other command works the same way, e.g. `docker run --rm autocv templates`.
+
+The image includes only the TeX packages the bundled templates need; a new
+template using other packages may need more `texlive-*` packages in the
+`Dockerfile`.
+
 ## Adding a template
 
 Create `templates/<name>/template.tex.j2`, plus optionally:

@@ -14,6 +14,7 @@ from autocv.cli import main
 from autocv.database import ProfileError, load_profile
 from autocv.llm import LLMError, get_provider
 from autocv.models import SkillGroup, TailoredCV, TailoredEntry
+from autocv.pipeline import run_build
 from autocv.render import compile_pdf, latex_escape, render_tex, tailored_profile_yaml
 from autocv.tailor import tailor, validate_tailored
 from autocv.templates import get_template, list_templates
@@ -148,6 +149,20 @@ class RenderTests(_ProfileMixin, _TempDirMixin, unittest.TestCase):
         pdf = compile_pdf(tex, self.template, self.tmp)
         self.assertTrue(pdf.exists())
         self.assertGreater(pdf.stat().st_size, 1000)
+
+
+class PipelineTests(_TempDirMixin, unittest.TestCase):
+    def test_runs_in_same_second_get_separate_folders(self):
+        args = (EXAMPLE_PROFILE, EXAMPLE_JOB, "simple", "offline", None, self.tmp)
+        first = run_build(*args, compile_=False)
+        second = run_build(*args, compile_=False)
+        self.assertNotEqual(first.run_dir, second.run_dir)
+        self.assertEqual(first.output.name, "cv.tex")
+        for run in (first, second):
+            names = {f.name for f in run.run_dir.iterdir()}
+            self.assertLessEqual(
+                {"job.txt", "tailored.json", "tailored-profile.yaml", "cv.tex", "run.log"}, names
+            )
 
 
 class CliTests(_TempDirMixin, unittest.TestCase):

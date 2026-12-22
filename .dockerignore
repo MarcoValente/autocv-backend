@@ -1,0 +1,32 @@
+# Keep secrets and personal data out of the image: everything listed here is
+# never sent to the Docker daemon, so it can't end up in a layer.
+
+# Secrets
+.env
+.env.*
+
+# Personal data (only the fictional examples go in)
+data/profile.yaml
+data/jobs/*
+!data/jobs/example-job.txt
+output/
+
+# Local environment and tooling
+.git/
+.venv/
+.claude/
+.vscode/
+.idea/
+**/__pycache__/
+*.py[cod]
+
+# LaTeX build files and OS / sync-client clutter
+**/*.aux
+**/*.log
+**/*.fls
+**/*.fdb_latexmk
+**/*.synctex.gz
+**/.DS_Store
+**/._*
+**/.sync_*.db*
+**/*(conflicted copy*)*

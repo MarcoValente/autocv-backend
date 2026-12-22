@@ -4,29 +4,27 @@ Built with Click. Each command is a function decorated with @main.command();
 its options become function arguments. Note that a command's docstring is
 also its `--help` text, so internal explanations go in # comments instead.
 
-This module is a thin layer: it parses arguments and calls into the other
-modules (database, job, llm, tailor, render), which hold the real logic.
+This module is a thin layer: it parses arguments and calls into
+pipeline.py (shared with the HTTP API) and the other modules, which hold the
+real logic.
 """
 
 from __future__ import annotations
 
 import logging
 import os
-import re
-from datetime import datetime
 from pathlib import Path
 
 import click
 
 from . import PROJECT_ROOT
 from .database import ProfileError, load_profile
-from .job import JobError, read_job_description
-from .llm import DEFAULT_MODEL, LLMError, get_provider
-from .log import run_log, setup_logging
-from .models import Profile, TailoredCV
-from .render import RenderError, compile_pdf, render_tex, tailored_profile_yaml
-from .tailor import tailor, validate_tailored
-from .templates import Template, TemplateError, get_template, list_templates
+from .job import JobError
+from .llm import DEFAULT_MODEL, LLMError
+from .log import setup_logging
+from .pipeline import rerender, run_build
+from .render import RenderError
+from .templates import TemplateError, list_templates
 
 # Output convention: a command's *result* (PDF path, template list, validation
 # summary) goes to stdout with click.echo, so scripts can rely on it whatever
@@ -79,11 +77,6 @@ def _log_level(verbose: bool, quiet: bool) -> int:
     return getattr(logging, name)
 
 
-def _slug(text: str) -> str:
-    """Filesystem-friendly name: "ML Engineer (Zurich)" -> "ml-engineer-zurich"."""
-    return re.sub(r"[^a-zA-Z0-9]+", "-", text).strip("-").lower() or "job"
-
-
 def _template_names() -> list[str]:
     # Read from templates/ when the module loads, so --template only accepts
     # folders that exist, and a new template folder is picked up automatically.
@@ -99,6 +92,9 @@ profile_option = click.option(
     type=click.Path(path_type=Path, dir_okay=False),
     default=DEFAULT_PROFILE,
     show_default="data/profile.yaml",
+    # The env var lets the Docker image default to /in/profile.yaml.
+    envvar="AUTOCV_PROFILE",
+    show_envvar=True,
     help="Personal YAML database.",
 )
 template_option = click.option(
@@ -184,6 +180,10 @@ def main(verbose: bool, quiet: bool) -> None:
     type=click.Path(file_okay=False, path_type=Path),
     default=DEFAULT_OUTPUT,
     show_default="output/",
+    # The env var lets the Docker image default to /out.
+    envvar="AUTOCV_OUT",
+    show_envvar=True,
+    help="Folder in which each run gets its own subfolder.",
 )
 @no_compile_option
 @profile_option
@@ -198,32 +198,8 @@ def build(
     profile: Path,
 ) -> None:
     """Tailor a CV to a job description and compile it."""
-    # 1. Load all inputs first, so a bad profile or file fails before any
-    #    (paid) LLM call is made.
-    prof = load_profile(profile)
-    tmpl = get_template(template)
-    job_text = read_job_description(job)
-    provider = get_provider(model, profile=prof, effort=effort)
-
-    # 2. Each run gets its own timestamped folder, so earlier CVs are never
-    #    overwritten. job.txt records exactly what the model was given.
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    out_dir = out / f"{_slug(job.stem)}-{stamp}"
-    # Everything from here on is also recorded in out_dir/run.log.
-    with run_log(out_dir):
-        log.debug("Run folder: %s (profile %s, job %s, template %s)", out_dir, profile, job, template)
-        (out_dir / "job.txt").write_text(job_text, encoding="utf-8")
-
-        # 3. Ask the LLM.
-        log.info("Tailoring with %s:%s ...", provider.name, provider.model)
-        cv = tailor(prof, job_text, tmpl, provider)
-        # Save the LLM's answer: it can be hand-edited and re-rendered later
-        # with `autocv render`, without paying for another LLM call.
-        (out_dir / "tailored.json").write_text(cv.model_dump_json(indent=2), encoding="utf-8")
-
-        # 4. Fill the template and compile the PDF.
-        _render(cv, prof, tmpl, out_dir, compile_=not no_compile)
-        log.info("Rationale: %s", cv.rationale)
+    result = run_build(profile, job, template, model, effort, out, compile_=not no_compile)
+    _echo_output(result.output)
 
 
 @main.command()
@@ -244,15 +220,7 @@ def render(
 
     Useful after hand-editing tailored.json or changing a template.
     """
-    prof = load_profile(profile)
-    tmpl = get_template(template)
-    cv = TailoredCV.model_validate_json(tailored.read_text(encoding="utf-8"))
-    # Re-check ids: the file may have been hand-edited, or the profile changed
-    # since it was generated (e.g. an experience id was renamed).
-    problems = validate_tailored(cv, prof)
-    if problems:
-        raise LLMError("tailored.json references unknown data:\n- " + "\n- ".join(problems))
-    _render(cv, prof, tmpl, out or tailored.parent, compile_=not no_compile)
+    _echo_output(rerender(tailored, profile, template, out or tailored.parent, not no_compile))
 
 
 @main.command()
@@ -273,21 +241,9 @@ def validate(profile: Path) -> None:
     )
 
 
-def _render(cv: TailoredCV, profile: Profile, template: Template, out_dir: Path, compile_: bool) -> None:
-    """Shared by `build` and `render`: write cv.tex, tailored-profile.yaml and,
-    unless disabled, cv.pdf."""
-    tex = render_tex(cv, profile, template)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    # Written before compiling, so it exists even if LaTeX fails.
-    yaml_path = out_dir / "tailored-profile.yaml"
-    yaml_path.write_text(tailored_profile_yaml(cv, profile), encoding="utf-8")
-    log.debug("Wrote %s", yaml_path)
-    if compile_:
-        click.echo(f"PDF: {compile_pdf(tex, template, out_dir)}")
-    else:
-        tex_path = out_dir / "cv.tex"
-        tex_path.write_text(tex, encoding="utf-8")
-        click.echo(f"TeX: {tex_path}")
+def _echo_output(path: Path) -> None:
+    # The command's result, on stdout (see the output convention above).
+    click.echo(f"{'PDF' if path.suffix == '.pdf' else 'TeX'}: {path}")
 
 
 if __name__ == "__main__":
