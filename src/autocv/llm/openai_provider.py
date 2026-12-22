@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import logging
+import time
+
 import openai
 
 from .base import LLMError, T
+
+log = logging.getLogger(__name__)
 
 
 class OpenAIProvider:
@@ -28,6 +33,8 @@ class OpenAIProvider:
         if self.effort:
             # Only reasoning models accept this; leave --effort unset otherwise.
             kwargs["reasoning"] = {"effort": self.effort}
+        log.debug("OpenAI request: model=%s effort=%s", self.model, self.effort or "<model default>")
+        started = time.perf_counter()
         try:
             # responses.parse is the Responses API with structured output:
             # the SDK converts the Pydantic class to a strict JSON schema and
@@ -48,6 +55,14 @@ class OpenAIProvider:
             raise LLMError(f"OpenAI API error ({exc.status_code}): {exc.message}") from exc
         except openai.APIConnectionError as exc:
             raise LLMError("Could not reach the OpenAI API.") from exc
+
+        usage = response.usage
+        log.debug(
+            "OpenAI reply in %.1fs: status=%s, input_tokens=%s, output_tokens=%s",
+            time.perf_counter() - started, response.status,
+            getattr(usage, "input_tokens", "?"), getattr(usage, "output_tokens", "?"),
+        )
+        log.debug("Raw reply:\n%s", response.output_text)
 
         # output_parsed is None when the model refused or the reply was cut off.
         parsed = response.output_parsed

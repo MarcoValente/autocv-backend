@@ -7,11 +7,15 @@ if not, tell the model what was wrong and ask once more.
 
 from __future__ import annotations
 
+import logging
+
 import yaml
 
 from .llm import LLMError, Provider
 from .models import Profile, TailoredCV
 from .templates import Template
+
+log = logging.getLogger(__name__)
 
 # The standing instructions sent with every request. This is the main lever
 # for output quality: edit it to change tone, length or selection strategy.
@@ -106,12 +110,23 @@ def tailor(
     ``max_retries`` corrections.
     """
     user = build_user_prompt(profile, job_text, template)
+    # Full prompts are logged at DEBUG only: they contain the whole profile.
+    log.debug("System prompt:\n%s", SYSTEM_PROMPT)
     # One initial attempt plus up to max_retries corrections.
     for attempt in range(max_retries + 1):
+        log.debug("User prompt (attempt %d):\n%s", attempt + 1, user)
         cv = provider.generate(system=SYSTEM_PROMPT, user=user, schema=TailoredCV)
         problems = validate_tailored(cv, profile)
         if not problems:
+            log.debug(
+                "Selected %d experiences, %d projects, %d education entries, %d skill groups",
+                len(cv.experiences), len(cv.projects), len(cv.education_ids), len(cv.skills),
+            )
             return cv
+        log.warning(
+            "LLM answer referenced unknown data (attempt %d of %d):\n- %s",
+            attempt + 1, max_retries + 1, "\n- ".join(problems),
+        )
         if attempt < max_retries:
             # Append the problems to the prompt so the next attempt knows
             # exactly what to fix (rather than repeating the same mistake).

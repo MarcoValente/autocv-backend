@@ -7,6 +7,7 @@ from turning into a confusing LLM or LaTeX error later in the pipeline.
 
 from __future__ import annotations
 
+import logging
 from collections import Counter
 from pathlib import Path
 
@@ -14,6 +15,8 @@ import yaml
 from pydantic import ValidationError
 
 from .models import Profile
+
+log = logging.getLogger(__name__)
 
 
 class ProfileError(Exception):
@@ -48,4 +51,9 @@ def load_profile(path: Path) -> Profile:
     dupes = [i for i, n in Counter(ids).items() if n > 1]
     if dupes:
         raise ProfileError(f"Duplicate ids in {path}: {', '.join(dupes)}")
+    log.debug(
+        "Loaded profile %s: %d experiences, %d projects, %d education entries, %d skills",
+        path, len(profile.experiences), len(profile.projects), len(profile.education),
+        len(profile.all_skills()),
+    )
     return profile

@@ -7,9 +7,11 @@ Two steps:
 
 from __future__ import annotations
 
+import logging
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import jinja2
@@ -17,6 +19,8 @@ from markupsafe import Markup
 
 from .models import Profile, TailoredCV
 from .templates import TEMPLATE_FILE, Template
+
+log = logging.getLogger(__name__)
 
 # Characters with special meaning in LaTeX, and how to print them literally.
 # Without this, "R&D" or "50%" in the profile would break compilation
@@ -163,6 +167,7 @@ def compile_pdf(tex: str, template: Template, out_dir: Path, stem: str = "cv") -
         if item.name in {TEMPLATE_FILE, "template.yaml"}:
             continue
         dest = out_dir / item.name
+        log.debug("Copying template asset %s", item.name)
         if item.is_dir():
             shutil.copytree(item, dest, dirs_exist_ok=True)
         else:
@@ -178,16 +183,25 @@ def compile_pdf(tex: str, template: Template, out_dir: Path, stem: str = "cv") -
         "-file-line-error",  # report errors as file:line:message
         tex_path.name,
     ]
+    log.info("Compiling PDF with %s ...", template.engine)
+    log.debug("Running %s in %s", " ".join(cmd), out_dir)
+    started = time.perf_counter()
     # Run inside out_dir so LaTeX finds the copied assets and writes its
     # files there. Output is captured instead of flooding the terminal.
     result = subprocess.run(cmd, cwd=out_dir, capture_output=True, text=True)
+    # The useful part of LaTeX's output is at the end of its .log file. Read
+    # it now: on success, `latexmk -c` below deletes the .log.
+    latex_log = out_dir / f"{stem}.log"
+    tail = latex_log.read_text(errors="replace").splitlines()[-40:] if latex_log.exists() else []
     if result.returncode != 0:
-        # The useful error is at the end of the .log file, so show its tail.
-        log = out_dir / f"{stem}.log"
-        tail = log.read_text(errors="replace").splitlines()[-40:] if log.exists() else []
         raise RenderError(
-            f"LaTeX compilation failed (see {log}).\n" + "\n".join(tail or [result.stdout[-3000:]])
+            f"LaTeX compilation failed (see {latex_log}).\n"
+            + "\n".join(tail or [result.stdout[-3000:]])
         )
+    log.debug(
+        "latexmk finished in %.1fs; end of LaTeX log:\n%s",
+        time.perf_counter() - started, "\n".join(tail[-15:]),
+    )
     # Delete LaTeX's auxiliary files (.aux, .log, .fls, ...), keeping .tex and .pdf.
     subprocess.run(["latexmk", "-c", tex_path.name], cwd=out_dir, capture_output=True)
     return out_dir / f"{stem}.pdf"

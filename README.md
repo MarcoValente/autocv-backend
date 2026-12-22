@@ -74,10 +74,18 @@ uv run autocv render output/<run>/tailored.json --template simple
 uv run autocv templates   # list templates
 uv run autocv validate    # check data/profile.yaml
 uv run autocv build -h    # all options
+
+# More or less output (global options go before the command)
+uv run autocv -v build --job job.pdf   # debug: timings, tokens, full prompts
+uv run autocv -q build --job job.pdf   # warnings and errors only
 ```
 
 Set `AUTOCV_MODEL` to change the default model. The job description can be a
 `.pdf` with a text layer or a `.txt` file (scanned PDFs need OCR first).
+
+The result (the PDF path) is printed on stdout; progress messages go to stderr.
+The default level is INFO; use `-v`, `-q` or `AUTOCV_LOG_LEVEL`
+(`DEBUG`, `INFO`, `WARNING`, `ERROR`) to change it.
 
 Each run writes `output/<job>-<timestamp>/` with:
 
@@ -85,6 +93,9 @@ Each run writes `output/<job>-<timestamp>/` with:
 - `tailored.json`: the model's answer, including a `rationale` explaining its
   choices and any gaps versus the job. You can edit it and re-render.
 - `cv.tex` and `cv.pdf`
+- `run.log`: a detailed (DEBUG) log of the run, whatever the console level:
+  timings, token usage, LaTeX output, and the full prompts and model replies.
+  Like everything in `output/`, it contains your personal data.
 
 ## Adding a template
 

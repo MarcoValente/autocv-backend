@@ -6,9 +6,12 @@ so every provider (Claude, OpenAI, local models) receives identical input.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from pypdf import PdfReader
+
+log = logging.getLogger(__name__)
 
 
 class JobError(Exception):
@@ -36,4 +39,5 @@ def read_job_description(path: Path) -> str:
             f"No text could be extracted from {path}. If it is a scanned PDF, "
             "OCR it first or paste the description into a .txt file."
         )
+    log.debug("Read job description %s: %d characters", path, len(text))
     return text

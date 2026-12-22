@@ -42,9 +42,10 @@ Pipeline (`cli.build`): `database.load_profile` (YAML → `Profile`) → `job.re
 
 - Tests use stdlib `unittest` (not pytest) and CLIs use Click (not argparse); this is the user's preference.
 - In `cli.py`, a command's docstring is its `--help` text: keep docstrings user-facing and put implementation notes in `#` comments.
+- Output: a command's result (PDF path, template list, validate summary) goes to stdout with `click.echo`; everything else uses `logging` via a module-level `log = logging.getLogger(__name__)`, never `print`. Only the `autocv` logger is configured (`log.setup_logging`), not the root logger. INFO is for progress the user wants by default, DEBUG for detail (timings, tokens, prompts, LaTeX output). `log.run_log` adds a DEBUG file handler writing `run.log` into the run folder.
 - Code is commented to explain *why* (design choices, non-obvious API or LaTeX behaviour), not to restate lines. Keep new code consistent with that.
 
 ## Data
 
 - Personal data is gitignored: `data/profile.yaml` (the user's real database) and everything in `data/jobs/` except `example-job.txt`. The committed fictional examples (`data/profile.example.yaml`, `data/jobs/example-job.txt`) are what tests use. Never copy real profile content into committed files.
-- Run outputs go to `output/<job-stem>-<timestamp>/` (gitignored): `job.txt`, `tailored.json` (the LLM's answer, re-renderable with `autocv render`), `cv.tex`, `cv.pdf`.
+- Run outputs go to `output/<job-stem>-<timestamp>/` (gitignored): `job.txt`, `tailored.json` (the LLM's answer, re-renderable with `autocv render`), `cv.tex`, `cv.pdf`, `run.log` (DEBUG log including full prompts, so it contains personal data).

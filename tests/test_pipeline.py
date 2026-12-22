@@ -1,3 +1,4 @@
+import logging
 import os
 import shutil
 import tempfile
@@ -101,8 +102,11 @@ class TailorTests(_ProfileMixin, unittest.TestCase):
 
     def test_tailor_retries_with_feedback(self):
         fake = _FakeProvider(self.offline_cv)
-        self.assertEqual(tailor(self.profile, "job", self.template, fake), self.offline_cv)
+        # assertLogs also keeps the retry warning out of the test output.
+        with self.assertLogs("autocv.tailor", level="WARNING") as logs:
+            self.assertEqual(tailor(self.profile, "job", self.template, fake), self.offline_cv)
         self.assertIn("Unknown education id: bogus", fake.calls[1])
+        self.assertIn("Unknown education id: bogus", logs.output[0])
 
     def test_unknown_provider(self):
         with self.assertRaises(LLMError):
@@ -133,8 +137,61 @@ class RenderTests(_ProfileMixin, _TempDirMixin, unittest.TestCase):
 
 
 class CliTests(_TempDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        # The CLI installs a console handler bound to CliRunner's stderr;
+        # remove it afterwards so it doesn't outlive the test.
+        logger = logging.getLogger("autocv")
+        saved = logger.handlers[:]
+        self.addCleanup(setattr, logger, "handlers", saved)
+
     def invoke(self, args, **kwargs):
         return CliRunner().invoke(main, args, **kwargs)
+
+    def _build_offline(self, *extra):
+        return self.invoke(
+            [*extra, "build", "--job", str(EXAMPLE_JOB), "--model", "offline",
+             "--profile", str(EXAMPLE_PROFILE), "--out", str(self.tmp), "--no-compile"]
+        )
+
+    def test_result_on_stdout_logs_on_stderr(self):
+        result = self._build_offline()
+        self.assertEqual(result.exit_code, 0, result.output)
+        # stdout is the result only, so scripts can use it.
+        self.assertRegex(result.stdout, r"^TeX: .*cv\.tex\n$")
+        self.assertIn("INFO: Tailoring with offline:", result.stderr)
+
+    def test_quiet_hides_info(self):
+        result = self._build_offline("-q")
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(result.stderr, "")
+
+    def test_verbose_shows_debug(self):
+        result = self._build_offline("-v")
+        self.assertIn("DEBUG", result.stderr)
+
+    def test_log_level_from_env(self):
+        result = self.invoke(
+            ["build", "--job", str(EXAMPLE_JOB), "--model", "offline",
+             "--profile", str(EXAMPLE_PROFILE), "--out", str(self.tmp), "--no-compile"],
+            env={"AUTOCV_LOG_LEVEL": "warning"},
+        )
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(result.stderr, "")
+
+    def test_invalid_log_level(self):
+        result = self.invoke(["templates"], env={"AUTOCV_LOG_LEVEL": "loud"})
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("AUTOCV_LOG_LEVEL", result.output)
+
+    def test_run_log_written(self):
+        # run.log records DEBUG detail even at the default console level.
+        result = self._build_offline()
+        self.assertEqual(result.exit_code, 0, result.output)
+        (run_dir,) = self.tmp.iterdir()
+        run_log = (run_dir / "run.log").read_text(encoding="utf-8")
+        self.assertIn("DEBUG", run_log)
+        self.assertIn("Tailoring with offline:", run_log)
 
     @unittest.skipUnless(HAS_LATEXMK, "latexmk not installed")
     def test_build_offline(self):

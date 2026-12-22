@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import logging
+import time
+
 import anthropic
 from pydantic import ValidationError
 
 from .base import LLMError, T
+
+log = logging.getLogger(__name__)
 
 # Models that accept the server-side refusal fallback (`fallbacks="default"`).
 # On a safety-classifier decline the API re-runs the request on a fallback model
@@ -45,6 +50,8 @@ class AnthropicProvider:
         if self.model in _FALLBACK_MODELS:
             kwargs = {"betas": [_FALLBACK_BETA], "fallbacks": "default"}
 
+        log.debug("Anthropic request: model=%s effort=%s", self.model, self.effort)
+        started = time.perf_counter()
         try:
             # Streaming avoids HTTP timeouts on long, high-effort generations.
             # We don't display the tokens as they arrive; get_final_message()
@@ -78,6 +85,13 @@ class AnthropicProvider:
         except anthropic.APIConnectionError as exc:
             raise LLMError("Could not reach the Anthropic API.") from exc
 
+        usage = message.usage
+        log.debug(
+            "Anthropic reply in %.1fs: stop_reason=%s, input_tokens=%s, output_tokens=%s",
+            time.perf_counter() - started, message.stop_reason,
+            usage.input_tokens, usage.output_tokens,
+        )
+
         # stop_reason says why the model stopped. Only "end_turn" means a
         # complete answer; check the failure cases before reading the content.
         if message.stop_reason == "refusal":
@@ -93,6 +107,9 @@ class AnthropicProvider:
         blocks = list(message.content)
         last_fb = max((i for i, b in enumerate(blocks) if b.type == "fallback"), default=-1)
         text = "".join(b.text for b in blocks[last_fb + 1 :] if b.type == "text")
+        if last_fb >= 0:
+            log.info("A fallback model answered after the first model declined.")
+        log.debug("Raw reply:\n%s", text)
 
         # Parse and validate the JSON into the Pydantic class.
         try:
