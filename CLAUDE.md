@@ -48,4 +48,4 @@ Pipeline (`cli.build`): `database.load_profile` (YAML → `Profile`) → `job.re
 ## Data
 
 - Personal data is gitignored: `data/profile.yaml` (the user's real database) and everything in `data/jobs/` except `example-job.txt`. The committed fictional examples (`data/profile.example.yaml`, `data/jobs/example-job.txt`) are what tests use. Never copy real profile content into committed files.
-- Run outputs go to `output/<job-stem>-<timestamp>/` (gitignored): `job.txt`, `tailored.json` (the LLM's answer, re-renderable with `autocv render`), `cv.tex`, `cv.pdf`, `run.log` (DEBUG log including full prompts, so it contains personal data).
+- Run outputs go to `output/<job-stem>-<timestamp>/` (gitignored): `job.txt`, `tailored.json` (the LLM's answer, re-renderable with `autocv render`), `tailored-profile.yaml` (facts merged with the LLM's wording via `render.tailored_profile`, which reuses `build_context`; written by both `build` and `render`), `cv.tex`, `cv.pdf`, `run.log` (DEBUG log including full prompts, so it contains personal data).

@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 import jinja2
+import yaml
 from markupsafe import Markup
 
 from .models import Profile, TailoredCV
@@ -137,6 +138,47 @@ def build_context(cv: TailoredCV, profile: Profile) -> dict:
         "skills": cv.skills,
         "languages": profile.languages,
     }
+
+
+# Raw input material on profile entries. The tailored profile leaves it out:
+# the LLM's bullets and skill groups replace it.
+_INPUT_ONLY = {"highlights", "description", "tags", "skills"}
+
+
+def _clean(data: dict, drop: set[str] = frozenset()) -> dict:
+    """Drop the given keys and empty values, for a readable YAML file."""
+    return {k: v for k, v in data.items() if k not in drop and v not in (None, "", [], {})}
+
+
+def tailored_profile(cv: TailoredCV, profile: Profile) -> dict:
+    """The tailored CV as one self-contained document: facts plus LLM wording.
+
+    Unlike tailored.json (ids and wording only), this can be read on its own:
+    each selected entry carries its title, organization and dates from the
+    profile, followed by the rewritten bullets. Built from build_context, so
+    it always shows exactly what the PDF shows.
+    """
+    ctx = build_context(cv, profile)
+    return _clean({
+        "personal": profile.personal.model_dump(exclude_none=True),
+        # Stripped: a trailing newline (common in YAML block text) would
+        # make the dumper write the value as an awkward quoted string.
+        "headline": cv.headline.strip(),
+        "summary": cv.summary.strip(),
+        "experiences": [_clean(e, _INPUT_ONLY) for e in ctx["experiences"]],
+        "projects": [_clean(p, _INPUT_ONLY) for p in ctx["projects"]],
+        "education": [_clean(e.model_dump()) for e in ctx["education"]],
+        # Same shape as the profile's `skills:` mapping (category -> items).
+        "skills": {g.category: g.items for g in cv.skills},
+        "languages": [lang.model_dump() for lang in profile.languages],
+        "rationale": cv.rationale.strip(),
+    })
+
+
+def tailored_profile_yaml(cv: TailoredCV, profile: Profile) -> str:
+    # Same style as the profile sent to the LLM (tailor.build_user_prompt):
+    # keep the written order and readable accents.
+    return yaml.safe_dump(tailored_profile(cv, profile), sort_keys=False, allow_unicode=True)
 
 
 def render_tex(cv: TailoredCV, profile: Profile, template: Template) -> str:

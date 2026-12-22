@@ -24,7 +24,7 @@ from .job import JobError, read_job_description
 from .llm import DEFAULT_MODEL, LLMError, get_provider
 from .log import run_log, setup_logging
 from .models import Profile, TailoredCV
-from .render import RenderError, compile_pdf, render_tex
+from .render import RenderError, compile_pdf, render_tex, tailored_profile_yaml
 from .tailor import tailor, validate_tailored
 from .templates import Template, TemplateError, get_template, list_templates
 
@@ -274,12 +274,17 @@ def validate(profile: Path) -> None:
 
 
 def _render(cv: TailoredCV, profile: Profile, template: Template, out_dir: Path, compile_: bool) -> None:
-    """Shared by `build` and `render`: write cv.tex and, unless disabled, cv.pdf."""
+    """Shared by `build` and `render`: write cv.tex, tailored-profile.yaml and,
+    unless disabled, cv.pdf."""
     tex = render_tex(cv, profile, template)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # Written before compiling, so it exists even if LaTeX fails.
+    yaml_path = out_dir / "tailored-profile.yaml"
+    yaml_path.write_text(tailored_profile_yaml(cv, profile), encoding="utf-8")
+    log.debug("Wrote %s", yaml_path)
     if compile_:
         click.echo(f"PDF: {compile_pdf(tex, template, out_dir)}")
     else:
-        out_dir.mkdir(parents=True, exist_ok=True)
         tex_path = out_dir / "cv.tex"
         tex_path.write_text(tex, encoding="utf-8")
         click.echo(f"TeX: {tex_path}")

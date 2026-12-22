@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import yaml
 from click.testing import CliRunner
 
 from autocv import PROJECT_ROOT
@@ -13,7 +14,7 @@ from autocv.cli import main
 from autocv.database import ProfileError, load_profile
 from autocv.llm import LLMError, get_provider
 from autocv.models import SkillGroup, TailoredCV, TailoredEntry
-from autocv.render import compile_pdf, latex_escape, render_tex
+from autocv.render import compile_pdf, latex_escape, render_tex, tailored_profile_yaml
 from autocv.tailor import tailor, validate_tailored
 from autocv.templates import get_template, list_templates
 
@@ -128,6 +129,19 @@ class RenderTests(_ProfileMixin, _TempDirMixin, unittest.TestCase):
         self.assertNotIn("(((", tex)
         self.assertNotIn("((*", tex)
 
+    def test_tailored_profile_merges_facts_and_wording(self):
+        data = yaml.safe_load(tailored_profile_yaml(self.offline_cv, self.profile))
+        first = data["experiences"][0]
+        # Facts come from the profile, bullets from the (here offline) LLM.
+        self.assertEqual(first["organization"], "Acme Analytics AG")
+        self.assertEqual(first["bullets"], self.offline_cv.experiences[0].bullets)
+        # Raw input material is replaced by the tailored wording.
+        self.assertNotIn("highlights", first)
+        self.assertEqual(
+            data["skills"], {g.category: g.items for g in self.offline_cv.skills}
+        )
+        self.assertEqual(data["rationale"], self.offline_cv.rationale)
+
     @unittest.skipUnless(HAS_LATEXMK, "latexmk not installed")
     def test_compile_pdf(self):
         tex = render_tex(self.offline_cv, self.profile, self.template)
@@ -192,6 +206,13 @@ class CliTests(_TempDirMixin, unittest.TestCase):
         run_log = (run_dir / "run.log").read_text(encoding="utf-8")
         self.assertIn("DEBUG", run_log)
         self.assertIn("Tailoring with offline:", run_log)
+
+    def test_build_writes_tailored_profile(self):
+        result = self._build_offline()
+        self.assertEqual(result.exit_code, 0, result.output)
+        (run_dir,) = self.tmp.iterdir()
+        data = yaml.safe_load((run_dir / "tailored-profile.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(data["personal"]["name"], "Alex Example")
 
     @unittest.skipUnless(HAS_LATEXMK, "latexmk not installed")
     def test_build_offline(self):

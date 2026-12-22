@@ -92,6 +92,9 @@ Each run writes `output/<job>-<timestamp>/` with:
 - `job.txt`: the text the model was given
 - `tailored.json`: the model's answer, including a `rationale` explaining its
   choices and any gaps versus the job. You can edit it and re-render.
+- `tailored-profile.yaml`: the tailored CV as one readable file: the selected
+  entries with their titles, organizations and dates, the rewritten bullets,
+  skill groups and the rationale. It mirrors exactly what the PDF shows.
 - `cv.tex` and `cv.pdf`
 - `run.log`: a detailed (DEBUG) log of the run, whatever the console level:
   timings, token usage, LaTeX output, and the full prompts and model replies.
